@@ -1,0 +1,1755 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>WebGL2 Minecraft Voxel Path Tracing Demo</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+  html, body {
+    width: 100%; height: 100%; overflow: hidden;
+    background: #0d0f14; color: #e6edf3;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    font-size: 13px;
+  }
+  #glCanvas {
+    display: block; width: 100vw; height: 100vh; cursor: crosshair;
+  }
+  #crosshair {
+    position: fixed; left: 50%; top: 50%;
+    width: 14px; height: 14px;
+    transform: translate(-50%, -50%);
+    pointer-events: none; z-index: 10;
+  }
+  #crosshair::before, #crosshair::after {
+    content: ""; position: absolute; background: rgba(255,255,255,0.88);
+    box-shadow: 0 0 2px rgba(0,0,0,0.9);
+  }
+  #crosshair::before { left: 6px; top: 0; width: 2px; height: 14px; }
+  #crosshair::after  { left: 0; top: 6px; width: 14px; height: 2px; }
+
+  #interactTip {
+    position: fixed; left: 50%; top: calc(50% + 22px);
+    transform: translateX(-50%);
+    padding: 5px 12px; border-radius: 4px;
+    background: rgba(12, 16, 22, 0.84);
+    border: 1px solid rgba(110, 180, 255, 0.55);
+    color: #fff; font-weight: 600; letter-spacing: 0.3px;
+    pointer-events: none; z-index: 10;
+    opacity: 0; transition: opacity 0.12s ease;
+    white-space: nowrap;
+  }
+  #interactTip.visible { opacity: 1; }
+
+  #statsHud {
+    position: fixed; left: 14px; top: 14px;
+    padding: 8px 12px; border-radius: 6px;
+    background: rgba(12, 16, 22, 0.78);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    backdrop-filter: blur(6px);
+    z-index: 10; pointer-events: none;
+    line-height: 1.55; font-variant-numeric: tabular-nums;
+  }
+  .stat-row { display: flex; gap: 10px; justify-content: space-between; }
+  .stat-label { color: #8b949e; }
+  .stat-val { color: #79c0ff; font-weight: 600; }
+
+  #panel {
+    position: fixed; right: 14px; top: 14px; width: 274px;
+    max-height: calc(100vh - 28px); overflow-y: auto;
+    padding: 12px 14px; border-radius: 8px;
+    background: rgba(13, 17, 23, 0.84);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    backdrop-filter: blur(8px);
+    z-index: 20;
+  }
+  .panel-title {
+    font-size: 14px; font-weight: 700; color: #f0f6fc;
+    padding-bottom: 8px; margin-bottom: 10px;
+    border-bottom: 1px solid rgba(255,255,255,0.12);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .badge {
+    font-size: 11px; font-weight: 600; padding: 2px 6px; border-radius: 4px;
+    background: rgba(56, 139, 253, 0.22); color: #79c0ff;
+    border: 1px solid rgba(56, 139, 253, 0.4);
+  }
+  .ctrl-group { margin-bottom: 11px; }
+  .ctrl-head {
+    display: flex; justify-content: space-between; margin-bottom: 4px;
+    color: #c9d1d9; font-weight: 500;
+  }
+  .ctrl-head span.val { color: #58a6ff; font-variant-numeric: tabular-nums; font-weight: 700; }
+  input[type="range"] {
+    width: 100%; accent-color: #58a6ff; cursor: pointer;
+  }
+  .toggle-row {
+    display: flex; justify-content: space-between; align-items: center;
+    margin-bottom: 10px; padding: 6px 8px; border-radius: 5px;
+    background: rgba(255,255,255,0.04);
+  }
+  .toggle-row input { width: 16px; height: 16px; accent-color: #58a6ff; cursor: pointer; }
+
+  .sec-title {
+    font-size: 11px; text-transform: uppercase; letter-spacing: 0.8px;
+    color: #8b949e; margin: 12px 0 6px; font-weight: 700;
+  }
+  .status-grid {
+    display: grid; grid-template-columns: 1fr auto; gap: 4px 8px;
+    font-size: 12px; padding: 7px 9px; border-radius: 5px;
+    background: rgba(255,255,255,0.04);
+  }
+  .st-on  { color: #3fb950; font-weight: 700; }
+  .st-off { color: #f85149; font-weight: 700; }
+
+  .keys-box {
+    font-size: 12px; line-height: 1.65; color: #b1bac4;
+    padding: 7px 9px; border-radius: 5px;
+    background: rgba(255,255,255,0.04);
+  }
+  .kbd {
+    display: inline-block; padding: 0 5px; border-radius: 3px;
+    background: rgba(255,255,255,0.12); color: #f0f6fc;
+    font-family: monospace; font-size: 11px; margin-right: 3px;
+  }
+
+  #lockBanner {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%);
+    padding: 8px 16px; border-radius: 6px;
+    background: rgba(13, 17, 23, 0.86);
+    border: 1px solid rgba(88, 166, 255, 0.5);
+    color: #e6edf3; font-weight: 600; z-index: 15;
+    pointer-events: none; transition: opacity 0.2s;
+  }
+  #lockBanner.hidden { opacity: 0; }
+
+  #errorOverlay {
+    display: none; position: fixed; inset: 0; z-index: 100;
+    background: rgba(10, 12, 16, 0.95); color: #ff7b72;
+    padding: 32px; font-family: monospace; white-space: pre-wrap; overflow: auto;
+  }
+</style>
+</head>
+<body>
+<canvas id="glCanvas"></canvas>
+<div id="crosshair"></div>
+<div id="interactTip"></div>
+
+<div id="statsHud">
+  <div class="stat-row"><span class="stat-label">FPS</span><span class="stat-val" id="fpsVal">--</span></div>
+  <div class="stat-row"><span class="stat-label">Samples</span><span class="stat-val" id="sppVal">1</span></div>
+  <div class="stat-row"><span class="stat-label">Render Res</span><span class="stat-val" id="resVal">--</span></div>
+  <div class="stat-row"><span class="stat-label">Buffer Mode</span><span class="stat-val" id="fmtVal">--</span></div>
+</div>
+
+<div id="panel">
+  <div class="panel-title">
+    <span>Voxel Path Tracer</span>
+    <span class="badge">WebGL2</span>
+  </div>
+
+  <div class="ctrl-group">
+    <div class="ctrl-head">
+      <span>Resolution Scale</span>
+      <span class="val" id="scaleLabel">0.60x</span>
+    </div>
+    <input type="range" id="scaleSlider" min="0.25" max="1.00" step="0.05" value="0.60" />
+  </div>
+
+  <div class="ctrl-group">
+    <div class="ctrl-head">
+      <span>Max Bounces (GI)</span>
+      <span class="val" id="bounceLabel">3</span>
+    </div>
+    <input type="range" id="bounceSlider" min="2" max="4" step="1" value="3" />
+  </div>
+
+  <div class="ctrl-group">
+    <div class="ctrl-head">
+      <span>Sun Time / Angle</span>
+      <span class="val" id="sunLabel">10:29</span>
+    </div>
+    <input type="range" id="sunSlider" min="0.00" max="1.00" step="0.01" value="0.28" />
+  </div>
+
+  <div class="toggle-row">
+    <span>Spatial Denoiser (A-Trous)</span>
+    <input type="checkbox" id="denoiseToggle" checked />
+  </div>
+
+  <div class="sec-title">Indoor Devices (Live GI)</div>
+  <div class="status-grid" id="deviceStatus">
+    <span>Living Chandelier</span><span id="stChandelier" class="st-on">ON</span>
+    <span>Fireplace & Kitchen</span><span id="stFireplace" class="st-on">ON</span>
+    <span>2F Bedroom Lamp</span><span id="stBedroomLamp" class="st-on">ON</span>
+    <span>Pool Sea Lanterns</span><span id="stPoolLight" class="st-on">ON</span>
+    <span>Roof Skylight</span><span id="stSkylight" class="st-on">OPEN</span>
+    <span>1F Storage Door</span><span id="stDoor1" class="st-off">CLOSED</span>
+    <span>2F Bedroom Door</span><span id="stDoor2" class="st-off">CLOSED</span>
+  </div>
+
+  <div class="sec-title">Controls</div>
+  <div class="keys-box">
+    <div><span class="kbd">Click</span> Lock Mouse / Interact</div>
+    <div><span class="kbd">ESC</span> Unlock Mouse (Edit Panel)</div>
+    <div><span class="kbd">W A S D</span> Move</div>
+    <div><span class="kbd">Space</span> Jump</div>
+    <div><span class="kbd">Shift / Ctrl</span> Crouch</div>
+    <div><span class="kbd">E</span> Interact Switch / Door / Skylight</div>
+  </div>
+</div>
+
+<div id="lockBanner">Click anywhere on the viewport to enter First-Person Mode (ESC to adjust sliders)</div>
+<div id="errorOverlay"></div>
+
+<script>
+"use strict";
+
+// ============================================================================
+// 1. CONSTANTS & BLOCK DEFINITIONS
+// ============================================================================
+const GX = 28, GY = 16, GZ = 26;
+
+const B = {
+  AIR: 0,
+  OAK: 1,
+  SPRUCE: 2,
+  LOG: 3,
+  COBBLE: 4,
+  STONE_BRICK: 5,
+  RED_BRICK: 6,
+  PLASTER: 7,
+  GLASS: 8,
+  WATER: 9,
+  LAMP_OFF: 10,
+  LAMP_ON: 11,
+  FIRE_ON: 12,
+  SEA_LANTERN_ON: 13,
+  RED_WOOL: 14,
+  BLUE_WOOL: 15,
+  BOOKSHELF: 16,
+  GOLD: 17,
+  IRON: 18,
+  LEAVES: 19,
+  STAIR: 20,      // meta: 0=+Z, 1=-Z, 2=+X, 3=-X
+  FENCE: 21,      // meta: 1=X-bars, 2=Z-bars, 3=both, 0=post
+  DOOR: 22,       // meta: bit0=orient(0:X-wall,1:Z-wall), bit1=open, bit2=topHalf
+  TRAPDOOR: 23,   // meta: 0=closed, 1=open
+  SWITCH: 24,     // meta: bits0..1=mountFace(0:+X,1:-X,2:+Z,3:-Z), bit2=ON
+  GRASS: 25,
+  FIRE_OFF: 26,
+  SEA_LANTERN_OFF: 27
+};
+
+const voxelData = new Uint8Array(GX * GY * GZ * 2);
+
+function vIdx(x, y, z) { return (x + y * GX + z * GX * GY) * 2; }
+function inBounds(x, y, z) { return x >= 0 && x < GX && y >= 0 && y < GY && z >= 0 && z < GZ; }
+function setVoxel(x, y, z, id, meta = 0) {
+  if (!inBounds(x, y, z)) return;
+  const i = vIdx(x, y, z);
+  voxelData[i] = id;
+  voxelData[i + 1] = meta;
+}
+function getVoxelId(x, y, z) { return inBounds(x, y, z) ? voxelData[vIdx(x, y, z)] : B.AIR; }
+function getVoxelMeta(x, y, z) { return inBounds(x, y, z) ? voxelData[vIdx(x, y, z) + 1] : 0; }
+function fillBox(x0, y0, z0, x1, y1, z1, id, meta = 0) {
+  for (let x = x0; x <= x1; x++)
+    for (let y = y0; y <= y1; y++)
+      for (let z = z0; z <= z1; z++)
+        setVoxel(x, y, z, id, meta);
+}
+
+// ============================================================================
+// 2. INTERACTIVE STATE & TWO-STORY DUPLEX HOUSE BUILDER
+// ============================================================================
+const sceneState = {
+  chandelierOn: true,
+  fireplaceOn: true,
+  bedroomLampOn: true,
+  poolLightOn: true,
+  skylightOpen: true,
+  door1Open: false,
+  door2Open: false
+};
+
+const interactMap = new Map();
+function registerInteract(x, y, z, type, label) {
+  interactMap.set(`${x},${y},${z}`, { type, label });
+}
+
+function buildDuplexHouse() {
+  voxelData.fill(0);
+  interactMap.clear();
+
+  // Exterior yard grass ground (y=0..1)
+  fillBox(0, 0, 0, GX - 1, 1, GZ - 1, B.GRASS, 0);
+
+  // Exterior trees outside windows for natural dappled shadows
+  const trees = [
+    [25, 2, 8], [26, 2, 15], [16, 2, 1], [1, 2, 7], [2, 2, 18], [18, 2, 24]
+  ];
+  for (const [tx, ty, tz] of trees) {
+    fillBox(tx, ty, tz, tx, ty + 3, tz, B.LOG, 0);
+    fillBox(tx - 1, ty + 3, tz - 1, tx + 1, ty + 5, tz + 1, B.LEAVES, 0);
+    setVoxel(tx, ty + 6, tz, B.LEAVES, 0);
+  }
+
+  // Foundation & clear interior
+  fillBox(4, 0, 4, 23, 0, 21, B.STONE_BRICK, 0);
+  fillBox(4, 1, 4, 23, 14, 21, B.AIR, 0);
+
+  // 1F Floors (y=1)
+  fillBox(4, 1, 4, 23, 1, 21, B.OAK, 0);
+  fillBox(5, 1, 5, 12, 1, 12, B.SPRUCE, 0);
+  fillBox(15, 1, 7, 20, 1, 12, B.RED_WOOL, 0);
+  fillBox(5, 1, 16, 11, 1, 20, B.COBBLE, 0);
+
+  // Outer Walls (y=2..11)
+  for (let y = 2; y <= 11; y++) {
+    fillBox(4, y, 4, 4, y, 21, B.PLASTER, 0);
+    fillBox(23, y, 4, 23, y, 21, B.PLASTER, 0);
+    fillBox(4, y, 4, 23, y, 4, B.PLASTER, 0);
+    fillBox(4, y, 21, 23, y, 21, B.PLASTER, 0);
+  }
+  fillBox(4, 2, 4, 23, 2, 4, B.STONE_BRICK, 0);
+  fillBox(4, 2, 21, 23, 2, 21, B.STONE_BRICK, 0);
+  fillBox(4, 2, 4, 4, 2, 21, B.STONE_BRICK, 0);
+  fillBox(23, 2, 4, 23, 2, 21, B.STONE_BRICK, 0);
+
+  // Structural Oak Log Pillars
+  const pillars = [
+    [4, 4], [23, 4], [4, 21], [23, 21], [12, 4], [12, 21], [4, 12], [23, 14]
+  ];
+  for (const [px, pz] of pillars) fillBox(px, 1, pz, px, 11, pz, B.LOG, 0);
+
+  // Large Panoramic Glass Windows
+  fillBox(23, 3, 6, 23, 5, 13, B.GLASS, 0);
+  fillBox(23, 7, 6, 23, 9, 13, B.GLASS, 0);
+  fillBox(14, 3, 4, 21, 5, 4, B.GLASS, 0);
+  fillBox(14, 7, 4, 21, 9, 4, B.GLASS, 0);
+  fillBox(4, 3, 6, 4, 4, 9, B.GLASS, 0);
+  fillBox(6, 8, 4, 10, 9, 4, B.GLASS, 0);
+  fillBox(4, 8, 6, 4, 9, 8, B.GLASS, 0);
+  fillBox(15, 8, 21, 20, 9, 21, B.GLASS, 0);
+  fillBox(6, 3, 21, 10, 4, 21, B.GLASS, 0);
+  fillBox(23, 3, 16, 23, 4, 19, B.GLASS, 0);
+
+  // Roof & Eaves
+  fillBox(4, 11, 4, 23, 11, 21, B.SPRUCE, 0);
+  fillBox(3, 11, 3, 24, 11, 3, B.SPRUCE, 0);
+  fillBox(3, 11, 22, 24, 11, 22, B.SPRUCE, 0);
+  fillBox(3, 11, 3, 3, 11, 22, B.SPRUCE, 0);
+  fillBox(24, 11, 3, 24, 11, 22, B.SPRUCE, 0);
+  fillBox(5, 12, 5, 22, 12, 5, B.SPRUCE, 0);
+  fillBox(5, 12, 20, 22, 12, 20, B.SPRUCE, 0);
+
+  // Controllable Roof Skylight Shutters
+  for (let x = 14; x <= 20; x++) {
+    for (let z = 7; z <= 12; z++) {
+      setVoxel(x, 11, z, B.TRAPDOOR, sceneState.skylightOpen ? 1 : 0);
+      registerInteract(x, 11, z, "skylight", "Roof Skylight Shutters");
+    }
+  }
+
+  // 1F Kitchen & Brick Fireplace
+  fillBox(8, 2, 5, 10, 5, 5, B.RED_BRICK, 0);
+  setVoxel(9, 2, 5, sceneState.fireplaceOn ? B.FIRE_ON : B.FIRE_OFF, 0);
+  setVoxel(9, 3, 5, B.AIR, 0);
+  fillBox(8, 4, 5, 10, 4, 5, B.RED_BRICK, 0);
+  setVoxel(8, 5, 5, B.GOLD, 0);
+  setVoxel(10, 5, 5, B.GOLD, 0);
+  fillBox(9, 6, 5, 9, 13, 5, B.RED_BRICK, 0);
+
+  fillBox(5, 2, 6, 5, 2, 9, B.IRON, 0);
+  setVoxel(5, 2, 7, B.GOLD, 0);
+  setVoxel(5, 5, 7, B.SPRUCE, 0);
+  setVoxel(5, 5, 8, B.SPRUCE, 0);
+  setVoxel(7, 5, 7, sceneState.fireplaceOn ? B.LAMP_ON : B.LAMP_OFF, 0);
+
+  setVoxel(7, 3, 5, B.SWITCH, 2 | (sceneState.fireplaceOn ? 4 : 0));
+  registerInteract(7, 3, 5, "fireplace", "Fireplace & Kitchen Lights");
+
+  // 1F Storage Room + Door #1
+  fillBox(5, 2, 15, 12, 5, 15, B.PLASTER, 0);
+  fillBox(12, 2, 15, 12, 5, 20, B.PLASTER, 0);
+  const d1OpenBit = sceneState.door1Open ? 2 : 0;
+  setVoxel(12, 2, 18, B.DOOR, 0 | d1OpenBit);
+  setVoxel(12, 3, 18, B.DOOR, 0 | d1OpenBit | 4);
+  registerInteract(12, 2, 18, "door1", "1F Storage Room Door");
+  registerInteract(12, 3, 18, "door1", "1F Storage Room Door");
+  fillBox(6, 2, 20, 10, 4, 20, B.BOOKSHELF, 0);
+  setVoxel(6, 2, 16, B.GOLD, 0);
+  setVoxel(7, 2, 16, B.IRON, 0);
+  setVoxel(8, 2, 16, B.RED_BRICK, 0);
+
+  // 1F Indoor Decorative Water Pool / Aquarium
+  fillBox(18, 1, 16, 21, 1, 19, B.STONE_BRICK, 0);
+  setVoxel(19, 1, 17, sceneState.poolLightOn ? B.SEA_LANTERN_ON : B.SEA_LANTERN_OFF, 0);
+  setVoxel(20, 1, 18, sceneState.poolLightOn ? B.SEA_LANTERN_ON : B.SEA_LANTERN_OFF, 0);
+  fillBox(18, 2, 16, 21, 2, 19, B.WATER, 0);
+  fillBox(17, 2, 15, 17, 2, 20, B.GLASS, 0);
+  fillBox(17, 2, 15, 22, 2, 15, B.GLASS, 0);
+  fillBox(22, 2, 16, 22, 2, 20, B.STONE_BRICK, 0);
+  fillBox(18, 2, 20, 21, 2, 20, B.STONE_BRICK, 0);
+  setVoxel(16, 3, 20, B.SWITCH, 3 | (sceneState.poolLightOn ? 4 : 0));
+  registerInteract(16, 3, 20, "poolLight", "Pool Underwater Lights");
+
+  // 1F Living Room Furniture & Chandelier
+  fillBox(16, 2, 11, 19, 2, 11, B.BLUE_WOOL, 0);
+  setVoxel(16, 2, 10, B.BLUE_WOOL, 0);
+  setVoxel(18, 2, 8, B.GOLD, 0);
+  setVoxel(22, 2, 5, B.LOG, 0);
+  setVoxel(22, 3, 5, B.LEAVES, 0);
+  setVoxel(22, 4, 5, B.LEAVES, 0);
+
+  const chId = sceneState.chandelierOn ? B.LAMP_ON : B.LAMP_OFF;
+  fillBox(17, 7, 9, 18, 7, 10, chId, 0);
+  fillBox(13, 10, 9, 22, 10, 9, B.SPRUCE, 0);
+  setVoxel(17, 8, 9, B.FENCE, 0);
+  setVoxel(17, 9, 9, B.FENCE, 0);
+  setVoxel(18, 8, 9, B.FENCE, 0);
+  setVoxel(18, 9, 9, B.FENCE, 0);
+
+  // Central Pillar + 1F Switches
+  fillBox(12, 2, 11, 12, 6, 11, B.LOG, 0);
+  setVoxel(13, 3, 11, B.SWITCH, 0 | (sceneState.chandelierOn ? 4 : 0));
+  registerInteract(13, 3, 11, "chandelier", "Living Room Chandelier");
+  setVoxel(12, 3, 12, B.SWITCH, 2 | (sceneState.skylightOpen ? 4 : 0));
+  registerInteract(12, 3, 12, "skylight", "Roof Skylight Shutters");
+
+  // Staircase (x=5..6, z=11..15)
+  for (let i = 0; i < 5; i++) {
+    const z = 11 + i, y = 2 + i;
+    setVoxel(5, y, z, B.STAIR, 0);
+    setVoxel(6, y, z, B.STAIR, 0);
+    if (y > 2) fillBox(5, 2, z, 6, y - 1, z, B.SPRUCE, 0);
+  }
+
+  // 2F Floor Slab (y=6)
+  fillBox(5, 6, 5, 12, 6, 20, B.SPRUCE, 0);
+  fillBox(13, 6, 15, 22, 6, 20, B.OAK, 0);
+  fillBox(5, 6, 11, 6, 6, 14, B.AIR, 0);
+  setVoxel(5, 6, 15, B.STAIR, 0);
+  setVoxel(6, 6, 15, B.STAIR, 0);
+  fillBox(18, 6, 17, 20, 6, 18, B.GLASS, 0);
+
+  // 2F Mezzanine Railings & Skylight Switch
+  fillBox(12, 7, 11, 12, 7, 14, B.FENCE, 2);
+  fillBox(13, 7, 15, 22, 7, 15, B.FENCE, 1);
+  fillBox(7, 7, 11, 7, 7, 14, B.FENCE, 2);
+  setVoxel(12, 7, 15, B.LOG, 0);
+  setVoxel(12, 8, 15, B.LOG, 0);
+  setVoxel(12, 8, 16, B.SWITCH, 2 | (sceneState.skylightOpen ? 4 : 0));
+  registerInteract(12, 8, 16, "skylight", "Roof Skylight Shutters");
+
+  // 2F Bedroom + Door #2
+  fillBox(5, 7, 10, 12, 10, 10, B.PLASTER, 0);
+  fillBox(12, 7, 5, 12, 10, 10, B.PLASTER, 0);
+  fillBox(12, 8, 6, 12, 9, 8, B.GLASS, 0);
+  const d2OpenBit = sceneState.door2Open ? 2 : 0;
+  setVoxel(9, 7, 10, B.DOOR, 1 | d2OpenBit);
+  setVoxel(9, 8, 10, B.DOOR, 1 | d2OpenBit | 4);
+  registerInteract(9, 7, 10, "door2", "2F Bedroom Door");
+  registerInteract(9, 8, 10, "door2", "2F Bedroom Door");
+
+  fillBox(5, 7, 6, 6, 7, 7, B.RED_WOOL, 0);
+  setVoxel(5, 7, 5, B.GOLD, 0);
+  setVoxel(11, 7, 5, B.BLUE_WOOL, 0);
+  setVoxel(8, 10, 7, sceneState.bedroomLampOn ? B.LAMP_ON : B.LAMP_OFF, 0);
+  setVoxel(10, 8, 9, B.SWITCH, 3 | (sceneState.bedroomLampOn ? 4 : 0));
+  registerInteract(10, 8, 9, "bedroomLamp", "2F Bedroom Ceiling Lamp");
+
+  // 2F Study & Reading Loft
+  fillBox(8, 7, 20, 13, 9, 20, B.BOOKSHELF, 0);
+  fillBox(14, 7, 19, 16, 7, 19, B.SPRUCE, 0);
+  setVoxel(15, 8, 19, B.GOLD, 0);
+  setVoxel(22, 7, 20, B.LOG, 0);
+  setVoxel(22, 8, 20, B.LEAVES, 0);
+}
+
+// ============================================================================
+// 3. SUB-VOXEL AABBS (COLLISION & INTERACTION)
+// ============================================================================
+function getVoxelAABBs(x, y, z, forPhysics) {
+  const id = getVoxelId(x, y, z);
+  if (id === B.AIR) return null;
+  const meta = getVoxelMeta(x, y, z);
+
+  if (id !== B.STAIR && id !== B.FENCE && id !== B.DOOR && id !== B.TRAPDOOR && id !== B.SWITCH && id !== B.WATER) {
+    return [[x, y, z, x + 1, y + 1, z + 1]];
+  }
+  if (id === B.WATER) return [[x, y, z, x + 1, y + 0.88, z + 1]];
+  if (id === B.STAIR) {
+    const boxes = [[x, y, z, x + 1, y + 0.5, z + 1]];
+    if (meta === 0) boxes.push([x, y + 0.5, z + 0.5, x + 1, y + 1, z + 1]);
+    else if (meta === 1) boxes.push([x, y + 0.5, z, x + 1, y + 1, z + 0.5]);
+    else if (meta === 2) boxes.push([x + 0.5, y + 0.5, z, x + 1, y + 1, z + 1]);
+    else boxes.push([x, y + 0.5, z, x + 0.5, y + 1, z + 1]);
+    return boxes;
+  }
+  if (id === B.FENCE) {
+    const h = forPhysics ? 1.35 : 1.0;
+    if (meta === 1) return [[x, y, z + 0.36, x + 1, y + h, z + 0.64]];
+    if (meta === 2) return [[x + 0.36, y, z, x + 0.64, y + h, z + 1]];
+    return [[x + 0.36, y, z + 0.36, x + 0.64, y + h, z + 0.64]];
+  }
+  if (id === B.DOOR) {
+    const orient = meta & 1;
+    const isOpen = (meta & 2) !== 0;
+    if (orient === 0) {
+      return isOpen ? [[x, y, z, x + 1, y + 1, z + 0.18]] : [[x + 0.40, y, z, x + 0.60, y + 1, z + 1]];
+    } else {
+      return isOpen ? [[x, y, z, x + 0.18, y + 1, z + 1]] : [[x, y, z + 0.40, x + 1, y + 1, z + 0.60]];
+    }
+  }
+  if (id === B.TRAPDOOR) {
+    const isOpen = (meta & 1) !== 0;
+    return isOpen ? [[x, y + 0.72, z, x + 0.12, y + 1.0, z + 1.0]] : [[x, y + 0.80, z, x + 1.0, y + 1.0, z + 1.0]];
+  }
+  if (id === B.SWITCH) {
+    if (forPhysics) return null;
+    const face = meta & 3;
+    if (face === 0) return [[x, y + 0.25, z + 0.30, x + 0.22, y + 0.75, z + 0.70]];
+    if (face === 1) return [[x + 0.78, y + 0.25, z + 0.30, x + 1.0, y + 0.75, z + 0.70]];
+    if (face === 2) return [[x + 0.30, y + 0.25, z, x + 0.70, y + 0.75, z + 0.22]];
+    return [[x + 0.30, y + 0.25, z + 0.78, x + 0.70, y + 0.75, z + 1.0]];
+  }
+  return null;
+}
+
+// ============================================================================
+// 4. WEBGL2 SHADERS (GLSL 300 ES) — LOW-VARIANCE NEE + ALBEDO DEMOD DENOISER
+// ============================================================================
+const VS_QUAD = `#version 300 es
+out vec2 vUv;
+void main() {
+  vec2 p = vec2((gl_VertexID & 1) << 2, (gl_VertexID & 2) << 1) - 1.0;
+  vUv = p * 0.5 + 0.5;
+  gl_Position = vec4(p, 0.0, 1.0);
+}
+`;
+
+const FS_PATHTRACE = `#version 300 es
+precision highp float;
+precision highp int;
+precision highp usampler3D;
+
+in vec2 vUv;
+layout(location = 0) out vec4 outAccum;   // RGB: accumulated radiance, A: normalized linear depth
+layout(location = 1) out vec4 outGBuf;    // RGB: packed world normal, A: bypass demod flag (1=sky/emissive/glass/water)
+layout(location = 2) out vec4 outAlbedo;  // RGB: primary hit albedo, A: roughness
+
+uniform usampler3D uVoxelTex;
+uniform sampler2D uPrevAccum;
+uniform vec2 uRes;
+uniform vec3 uCamPos;
+uniform vec3 uCamForward;
+uniform vec3 uCamRight;
+uniform vec3 uCamUp;
+uniform float uTanHalfFov;
+uniform int uFrameCount;
+uniform int uMaxBounces;
+uniform float uTime;
+uniform vec3 uSunDir;
+uniform vec3 uSunColor;
+uniform vec3 uSkyZenith;
+uniform vec3 uSkyHorizon;
+uniform float uSunIntensity;
+uniform int uLightCount;
+uniform vec4 uLightPos[6];   // xyz = center, w = radiusX
+uniform vec4 uLightHalf[6];  // xyz = half-extents of area lamp box
+uniform vec4 uLightCol[6];   // rgb = radiant intensity
+uniform int uUseFloat;
+
+const ivec3 GRID_SIZE = ivec3(28, 16, 26);
+const float PI = 3.14159265359;
+
+uint pcg(inout uint state) {
+  state = state * 747796405u + 2891336453u;
+  uint word = ((state >> ((state >> 28u) + 4u)) ^ state) * 277803737u;
+  return (word >> 22u) ^ word;
+}
+
+float rand(inout uint state) {
+  return float(pcg(state)) * (1.0 / 4294967296.0);
+}
+
+float hash21(ivec2 p, int seed) {
+  uint n = uint(p.x * 374761393 + p.y * 668265263 + seed * 1442695041);
+  n = (n ^ (n >> 13u)) * 1274126177u;
+  return float((n ^ (n >> 16u)) & 0xffffu) / 65535.0;
+}
+
+bool hitBox(vec3 ro, vec3 invRd, vec3 bMin, vec3 bMax, inout float bestT, inout vec3 bestN) {
+  vec3 t0 = (bMin - ro) * invRd;
+  vec3 t1 = (bMax - ro) * invRd;
+  vec3 tS = min(t0, t1);
+  vec3 tB = max(t0, t1);
+  float tNear = max(max(tS.x, tS.y), tS.z);
+  float tFar  = min(min(tB.x, tB.y), tB.z);
+  if (tFar >= max(tNear, 0.0004) && tNear >= 0.0004 && tNear < bestT) {
+    bestT = tNear;
+    if (tS.x >= tS.y && tS.x >= tS.z)      bestN = vec3(invRd.x < 0.0 ? 1.0 : -1.0, 0.0, 0.0);
+    else if (tS.y >= tS.z)                 bestN = vec3(0.0, invRd.y < 0.0 ? 1.0 : -1.0, 0.0);
+    else                                   bestN = vec3(0.0, 0.0, invRd.z < 0.0 ? 1.0 : -1.0);
+    return true;
+  }
+  return false;
+}
+
+bool intersectSubVoxel(int id, int meta, vec3 lro, vec3 invRd, out float tOut, out vec3 nOut) {
+  float bestT = 1e20;
+  vec3 bestN = vec3(0.0, 1.0, 0.0);
+  bool hit = false;
+
+  if (id == 9) {
+    hit = hitBox(lro, invRd, vec3(0.0), vec3(1.0, 0.88, 1.0), bestT, bestN);
+  } else if (id == 20) {
+    hit = hitBox(lro, invRd, vec3(0.0), vec3(1.0, 0.5, 1.0), bestT, bestN) || hit;
+    if (meta == 0)      hit = hitBox(lro, invRd, vec3(0.0, 0.5, 0.5), vec3(1.0, 1.0, 1.0), bestT, bestN) || hit;
+    else if (meta == 1) hit = hitBox(lro, invRd, vec3(0.0, 0.5, 0.0), vec3(1.0, 1.0, 0.5), bestT, bestN) || hit;
+    else if (meta == 2) hit = hitBox(lro, invRd, vec3(0.5, 0.5, 0.0), vec3(1.0, 1.0, 1.0), bestT, bestN) || hit;
+    else                hit = hitBox(lro, invRd, vec3(0.0, 0.5, 0.0), vec3(0.5, 1.0, 1.0), bestT, bestN) || hit;
+  } else if (id == 21) {
+    hit = hitBox(lro, invRd, vec3(0.38, 0.0, 0.38), vec3(0.62, 1.0, 0.62), bestT, bestN) || hit;
+    if ((meta & 1) != 0) {
+      hit = hitBox(lro, invRd, vec3(0.0, 0.34, 0.44), vec3(1.0, 0.48, 0.56), bestT, bestN) || hit;
+      hit = hitBox(lro, invRd, vec3(0.0, 0.76, 0.44), vec3(1.0, 0.90, 0.56), bestT, bestN) || hit;
+    }
+    if ((meta & 2) != 0) {
+      hit = hitBox(lro, invRd, vec3(0.44, 0.34, 0.0), vec3(0.56, 0.48, 1.0), bestT, bestN) || hit;
+      hit = hitBox(lro, invRd, vec3(0.44, 0.76, 0.0), vec3(0.56, 0.90, 1.0), bestT, bestN) || hit;
+    }
+  } else if (id == 22) {
+    int orient = meta & 1;
+    bool isOpen = (meta & 2) != 0;
+    if (orient == 0) {
+      if (isOpen) hit = hitBox(lro, invRd, vec3(0.0, 0.0, 0.0), vec3(1.0, 1.0, 0.18), bestT, bestN);
+      else        hit = hitBox(lro, invRd, vec3(0.40, 0.0, 0.0), vec3(0.60, 1.0, 1.0), bestT, bestN);
+    } else {
+      if (isOpen) hit = hitBox(lro, invRd, vec3(0.0, 0.0, 0.0), vec3(0.18, 1.0, 1.0), bestT, bestN);
+      else        hit = hitBox(lro, invRd, vec3(0.0, 0.0, 0.40), vec3(1.0, 1.0, 0.60), bestT, bestN);
+    }
+  } else if (id == 23) {
+    bool isOpen = (meta & 1) != 0;
+    if (isOpen) hit = hitBox(lro, invRd, vec3(0.0, 0.72, 0.0), vec3(0.12, 1.0, 1.0), bestT, bestN);
+    else        hit = hitBox(lro, invRd, vec3(0.0, 0.80, 0.0), vec3(1.0, 1.0, 1.0), bestT, bestN);
+  } else if (id == 24) {
+    int face = meta & 3;
+    if (face == 0)      hit = hitBox(lro, invRd, vec3(0.0, 0.26, 0.32), vec3(0.18, 0.74, 0.68), bestT, bestN);
+    else if (face == 1) hit = hitBox(lro, invRd, vec3(0.82, 0.26, 0.32), vec3(1.0, 0.74, 0.68), bestT, bestN);
+    else if (face == 2) hit = hitBox(lro, invRd, vec3(0.32, 0.26, 0.0), vec3(0.68, 0.74, 0.18), bestT, bestN);
+    else                hit = hitBox(lro, invRd, vec3(0.32, 0.26, 0.82), vec3(0.68, 0.74, 1.0), bestT, bestN);
+  }
+  tOut = bestT;
+  nOut = bestN;
+  return hit;
+}
+
+bool isSubVoxel(int id) { return id == 9 || (id >= 20 && id <= 24); }
+
+struct HitInfo {
+  bool hit;
+  float t;
+  vec3 pos;
+  vec3 normal;
+  ivec3 cell;
+  int id;
+  int meta;
+};
+
+HitInfo traceRay(vec3 ro, vec3 rd, float maxDist, int startMedium) {
+  HitInfo res;
+  res.hit = false;
+  res.t = maxDist;
+
+  vec3 safeRd = vec3(
+    abs(rd.x) < 1e-6 ? (rd.x >= 0.0 ? 1e-6 : -1e-6) : rd.x,
+    abs(rd.y) < 1e-6 ? (rd.y >= 0.0 ? 1e-6 : -1e-6) : rd.y,
+    abs(rd.z) < 1e-6 ? (rd.z >= 0.0 ? 1e-6 : -1e-6) : rd.z
+  );
+  vec3 invRd = 1.0 / safeRd;
+
+  ivec3 cell = ivec3(floor(ro));
+  ivec3 stepDir = ivec3(sign(safeRd));
+  vec3 tDelta = abs(invRd);
+  vec3 nextB = vec3(cell) + vec3(greaterThan(safeRd, vec3(0.0)));
+  vec3 tMax = (nextB - ro) * invRd;
+
+  float tCur = 0.0;
+  vec3 curNormal = vec3(0.0, 1.0, 0.0);
+  bool exitedStart = (startMedium == 0);
+
+  for (int i = 0; i < 84; i++) {
+    if (all(greaterThanEqual(cell, ivec3(0))) && all(lessThan(cell, GRID_SIZE))) {
+      uvec2 v = texelFetch(uVoxelTex, cell, 0).rg;
+      int id = int(v.r);
+      int meta = int(v.g);
+
+      if (id != startMedium) exitedStart = true;
+
+      if (id != 0 && (exitedStart || id != startMedium)) {
+        if (isSubVoxel(id)) {
+          float st; vec3 sn;
+          if (intersectSubVoxel(id, meta, ro - vec3(cell), invRd, st, sn)) {
+            if (st < maxDist) {
+              res.hit = true;
+              res.t = st;
+              res.pos = ro + rd * st;
+              res.normal = sn;
+              res.cell = cell;
+              res.id = id;
+              res.meta = meta;
+              return res;
+            }
+          }
+        } else if (i > 0) {
+          res.hit = true;
+          res.t = tCur;
+          res.pos = ro + rd * tCur;
+          res.normal = curNormal;
+          res.cell = cell;
+          res.id = id;
+          res.meta = meta;
+          return res;
+        }
+      }
+    } else if (i > 0) {
+      break;
+    }
+
+    if (tMax.x < tMax.y) {
+      if (tMax.x < tMax.z) {
+        tCur = tMax.x; tMax.x += tDelta.x; cell.x += stepDir.x;
+        curNormal = vec3(-float(stepDir.x), 0.0, 0.0);
+      } else {
+        tCur = tMax.z; tMax.z += tDelta.z; cell.z += stepDir.z;
+        curNormal = vec3(0.0, 0.0, -float(stepDir.z));
+      }
+    } else {
+      if (tMax.y < tMax.z) {
+        tCur = tMax.y; tMax.y += tDelta.y; cell.y += stepDir.y;
+        curNormal = vec3(0.0, -float(stepDir.y), 0.0);
+      } else {
+        tCur = tMax.z; tMax.z += tDelta.z; cell.z += stepDir.z;
+        curNormal = vec3(0.0, 0.0, -float(stepDir.z));
+      }
+    }
+    if (tCur > maxDist) break;
+  }
+  return res;
+}
+
+vec3 traceShadow(vec3 ro, vec3 rd, float maxDist) {
+  vec3 trans = vec3(1.0);
+  vec3 safeRd = vec3(
+    abs(rd.x) < 1e-6 ? (rd.x >= 0.0 ? 1e-6 : -1e-6) : rd.x,
+    abs(rd.y) < 1e-6 ? (rd.y >= 0.0 ? 1e-6 : -1e-6) : rd.y,
+    abs(rd.z) < 1e-6 ? (rd.z >= 0.0 ? 1e-6 : -1e-6) : rd.z
+  );
+  vec3 invRd = 1.0 / safeRd;
+
+  ivec3 cell = ivec3(floor(ro));
+  ivec3 stepDir = ivec3(sign(safeRd));
+  vec3 tDelta = abs(invRd);
+  vec3 nextB = vec3(cell) + vec3(greaterThan(safeRd, vec3(0.0)));
+  vec3 tMax = (nextB - ro) * invRd;
+  float tCur = 0.0;
+  int lastTransId = 0;
+
+  for (int i = 0; i < 64; i++) {
+    if (all(greaterThanEqual(cell, ivec3(0))) && all(lessThan(cell, GRID_SIZE))) {
+      uvec2 v = texelFetch(uVoxelTex, cell, 0).rg;
+      int id = int(v.r);
+      int meta = int(v.g);
+
+      if (id == 0) {
+        lastTransId = 0;
+      } else if (id == 8) {
+        if (lastTransId != 8) { trans *= vec3(0.91, 0.96, 0.98); lastTransId = 8; }
+      } else if (id == 9) {
+        if (lastTransId != 9) { trans *= vec3(0.72, 0.92, 0.95); lastTransId = 9; }
+      } else if (isSubVoxel(id)) {
+        float st; vec3 sn;
+        if (intersectSubVoxel(id, meta, ro - vec3(cell), invRd, st, sn)) {
+          if (st < maxDist) return vec3(0.0);
+        }
+      } else if (i > 0) {
+        return vec3(0.0);
+      }
+    } else if (i > 0) {
+      break;
+    }
+
+    if (tMax.x < tMax.y) {
+      if (tMax.x < tMax.z) { tCur = tMax.x; tMax.x += tDelta.x; cell.x += stepDir.x; }
+      else                 { tCur = tMax.z; tMax.z += tDelta.z; cell.z += stepDir.z; }
+    } else {
+      if (tMax.y < tMax.z) { tCur = tMax.y; tMax.y += tDelta.y; cell.y += stepDir.y; }
+      else                 { tCur = tMax.z; tMax.z += tDelta.z; cell.z += stepDir.z; }
+    }
+    if (tCur > maxDist) break;
+  }
+  return trans;
+}
+
+// ============================================================================
+// PROCEDURAL 16x16 MINECRAFT-STYLE PBR MATERIALS
+// ============================================================================
+struct Material {
+  vec3 albedo;
+  float roughness;
+  float metallic;
+  vec3 emissive;
+  bool isGlassFrame;
+};
+
+vec2 computeFaceUV(vec3 pos, vec3 n) {
+  vec3 f = fract(pos);
+  if (abs(n.x) > 0.5) return vec2(f.z, f.y);
+  if (abs(n.y) > 0.5) return vec2(f.x, f.z);
+  return vec2(f.x, f.y);
+}
+
+Material evalMaterial(HitInfo h) {
+  Material m;
+  m.albedo = vec3(0.7);
+  m.roughness = 0.8;
+  m.metallic = 0.0;
+  m.emissive = vec3(0.0);
+  m.isGlassFrame = false;
+
+  vec2 uv = clamp(computeFaceUV(h.pos, h.normal), 0.0001, 0.9999);
+  ivec2 px = ivec2(floor(uv * 16.0));
+  float n1 = hash21(px, h.id * 17 + 3);
+  float n2 = hash21(px / 2, h.id * 31 + 7);
+
+  if (h.id == 1 || h.id == 20) {
+    int row = px.y / 4;
+    bool hSeam = (px.y % 4) == 0;
+    bool vSeam = ((px.x + row * 7) % 16) == 0;
+    float grain = hash21(ivec2(px.x / 3, px.y), 11);
+    vec3 col = mix(vec3(0.62, 0.44, 0.24), vec3(0.72, 0.53, 0.30), grain * 0.7 + n1 * 0.3);
+    if (hSeam || vSeam) col *= 0.68;
+    m.albedo = col;
+    m.roughness = (h.id == 1 && h.normal.y > 0.5) ? 0.32 : 0.55;
+  } else if (h.id == 2 || h.id == 21 || h.id == 23) {
+    int row = px.y / 4;
+    bool hSeam = (px.y % 4) == 0;
+    bool vSeam = ((px.x + row * 5) % 16) == 0;
+    float grain = hash21(ivec2(px.x / 3, px.y), 23);
+    vec3 col = mix(vec3(0.32, 0.20, 0.12), vec3(0.42, 0.27, 0.16), grain * 0.7 + n1 * 0.3);
+    if (hSeam || vSeam) col *= 0.65;
+    if (h.id == 23 && (px.x == 0 || px.x == 15 || px.y == 0 || px.y == 15)) col *= 0.72;
+    m.albedo = col;
+    m.roughness = (h.id == 2 && h.normal.y > 0.5) ? 0.30 : 0.58;
+  } else if (h.id == 3) {
+    if (abs(h.normal.y) > 0.5) {
+      float d = length(vec2(px) - vec2(7.5));
+      bool ring = mod(floor(d), 2.0) < 0.5;
+      m.albedo = (d > 6.3) ? vec3(0.28, 0.20, 0.12) : (ring ? vec3(0.64, 0.48, 0.28) : vec3(0.54, 0.39, 0.22));
+    } else {
+      float bark = hash21(ivec2(px.x, px.y / 3), 39);
+      m.albedo = mix(vec3(0.24, 0.17, 0.10), vec3(0.38, 0.28, 0.17), bark * 0.7 + n1 * 0.3);
+    }
+    m.roughness = 0.88;
+  } else if (h.id == 4) {
+    ivec2 stoneCell = ivec2((px.x + (px.y / 4) * 3) / 4, px.y / 4);
+    float sv = hash21(stoneCell, 41);
+    bool mortar = ((px.x + (px.y / 4) * 3) % 4 == 0) || (px.y % 4 == 0);
+    vec3 col = vec3(0.36 + sv * 0.22 + (n1 - 0.5) * 0.08);
+    if (mortar) col *= 0.58;
+    m.albedo = col;
+    m.roughness = 0.88;
+  } else if (h.id == 5) {
+    int row = px.y / 4;
+    bool hM = (px.y % 4) == 0;
+    bool vM = ((px.x + (row & 1) * 4) % 8) == 0;
+    vec3 col = vec3(0.46 + (n1 - 0.5) * 0.09 + (n2 - 0.5) * 0.06);
+    if (hM || vM) col *= 0.62;
+    m.albedo = col;
+    m.roughness = 0.75;
+  } else if (h.id == 6) {
+    int row = px.y / 4;
+    bool hM = (px.y % 4) == 0;
+    bool vM = ((px.x + (row & 1) * 4) % 8) == 0;
+    vec3 brick = mix(vec3(0.66, 0.20, 0.14), vec3(0.78, 0.28, 0.18), n1);
+    m.albedo = (hM || vM) ? vec3(0.74, 0.71, 0.66) : brick;
+    m.roughness = 0.85;
+  } else if (h.id == 7) {
+    bool edge = (px.x == 0 || px.x == 15 || px.y == 0 || px.y == 15);
+    vec3 col = vec3(0.88, 0.87, 0.84) + (n1 - 0.5) * 0.025;
+    if (edge) col *= 0.94;
+    m.albedo = col;
+    m.roughness = 0.78;
+  } else if (h.id == 8) {
+    bool border = (px.x == 0 || px.x == 15 || px.y == 0 || px.y == 15);
+    bool streak = ((px.x + px.y == 6) && px.x >= 2 && px.x <= 4) || ((px.x + px.y == 24) && px.x >= 11 && px.x <= 13);
+    m.isGlassFrame = border || streak;
+    m.albedo = border ? vec3(0.78, 0.88, 0.92) : vec3(0.92, 0.97, 0.99);
+    m.roughness = border ? 0.25 : 0.04;
+  } else if (h.id == 9) {
+    m.albedo = vec3(0.16, 0.56, 0.68);
+    m.roughness = 0.04;
+  } else if (h.id == 10) {
+    bool frame = (px.x == 0 || px.x == 15 || px.y == 0 || px.y == 15 || px.x == 7 || px.x == 8 || px.y == 7 || px.y == 8);
+    m.albedo = frame ? vec3(0.24, 0.15, 0.09) : vec3(0.38, 0.24, 0.14);
+    m.roughness = 0.45;
+    m.metallic = frame ? 0.35 : 0.05;
+  } else if (h.id == 11) {
+    bool frame = (px.x == 0 || px.x == 15 || px.y == 0 || px.y == 15 || (px.x == 7 && px.y == 7));
+    m.albedo = frame ? vec3(0.55, 0.35, 0.15) : vec3(1.0, 0.86, 0.58);
+    m.emissive = frame ? vec3(1.5, 0.9, 0.3) : vec3(1.0, 0.74, 0.36) * 8.5;
+    m.roughness = 0.3;
+  } else if (h.id == 12) {
+    float fl = hash21(px, 77);
+    m.albedo = vec3(1.0, 0.55, 0.15);
+    m.emissive = mix(vec3(1.0, 0.34, 0.08), vec3(1.0, 0.75, 0.22), fl) * 11.0;
+    m.roughness = 0.4;
+  } else if (h.id == 26) {
+    m.albedo = vec3(0.14, 0.12, 0.11) + n1 * 0.06;
+    m.roughness = 0.92;
+  } else if (h.id == 13) {
+    bool frame = (px.x <= 1 || px.x >= 14 || px.y <= 1 || px.y >= 14);
+    m.albedo = frame ? vec3(0.55, 0.78, 0.78) : vec3(0.82, 0.98, 1.0);
+    m.emissive = frame ? vec3(0.3, 0.8, 0.9) * 2.2 : vec3(0.45, 0.92, 1.0) * 8.5;
+    m.roughness = 0.22;
+  } else if (h.id == 27) {
+    m.albedo = vec3(0.28, 0.42, 0.44) + n1 * 0.05;
+    m.roughness = 0.45;
+  } else if (h.id == 14) {
+    float weave = ((px.x + px.y) & 1) == 0 ? 1.0 : 0.88;
+    m.albedo = vec3(0.82, 0.12, 0.12) * weave + (n1 - 0.5) * 0.04;
+    m.roughness = 0.95;
+  } else if (h.id == 15) {
+    float weave = ((px.x + px.y) & 1) == 0 ? 1.0 : 0.88;
+    m.albedo = vec3(0.12, 0.36, 0.78) * weave + (n1 - 0.5) * 0.04;
+    m.roughness = 0.94;
+  } else if (h.id == 16) {
+    if (abs(h.normal.y) > 0.5) {
+      m.albedo = vec3(0.62, 0.45, 0.25) + (n1 - 0.5) * 0.05;
+      m.roughness = 0.60;
+    } else {
+      bool shelf = (px.y == 0 || px.y == 7 || px.y == 8 || px.y == 15);
+      if (shelf) {
+        m.albedo = vec3(0.58, 0.41, 0.22);
+      } else {
+        int bookId = (px.x / 2) + (px.y / 8) * 9;
+        float bh = hash21(ivec2(bookId, 3), 91);
+        vec3 bcol = (bh < 0.25) ? vec3(0.75, 0.18, 0.16)
+                  : (bh < 0.50) ? vec3(0.18, 0.46, 0.72)
+                  : (bh < 0.75) ? vec3(0.22, 0.58, 0.26)
+                                : vec3(0.82, 0.66, 0.22);
+        if (px.y == 2 || px.y == 10) bcol = mix(bcol, vec3(0.95, 0.90, 0.70), 0.5);
+        m.albedo = bcol;
+      }
+      m.roughness = 0.78;
+    }
+  } else if (h.id == 17) {
+    bool bevel = (px.x == 0 || px.x == 15 || px.y == 0 || px.y == 15);
+    m.albedo = bevel ? vec3(0.85, 0.66, 0.20) : vec3(0.98, 0.80, 0.30);
+    m.metallic = 0.92;
+    m.roughness = 0.16;
+  } else if (h.id == 18) {
+    bool bevel = (px.x == 0 || px.x == 15 || px.y == 0 || px.y == 15);
+    m.albedo = bevel ? vec3(0.72, 0.74, 0.78) : vec3(0.86, 0.88, 0.91);
+    m.metallic = 0.88;
+    m.roughness = 0.22;
+  } else if (h.id == 19) {
+    m.albedo = mix(vec3(0.14, 0.42, 0.12), vec3(0.26, 0.62, 0.18), n1 * 0.7 + n2 * 0.3);
+    m.roughness = 0.86;
+  } else if (h.id == 22) {
+    bool isTop = (h.meta & 4) != 0;
+    bool frame = (px.x <= 1 || px.x >= 14 || px.y <= 1 || px.y >= 14);
+    bool knob = (!isTop && px.x >= 11 && px.x <= 13 && px.y >= 11 && px.y <= 13);
+    if (knob) {
+      m.albedo = vec3(0.96, 0.78, 0.28);
+      m.metallic = 0.92;
+      m.roughness = 0.18;
+    } else {
+      vec3 wood = mix(vec3(0.46, 0.29, 0.15), vec3(0.56, 0.36, 0.19), n1);
+      if (frame) wood *= 0.82;
+      if (isTop && px.x >= 3 && px.x <= 12 && px.y >= 4 && px.y <= 12 && px.x != 7 && px.x != 8 && px.y != 8) {
+        wood = vec3(0.32, 0.20, 0.11);
+      }
+      m.albedo = wood;
+      m.roughness = 0.45;
+    }
+  } else if (h.id == 24) {
+    bool isOn = (h.meta & 4) != 0;
+    bool indicator = (px.x >= 6 && px.x <= 9 && px.y >= 6 && px.y <= 9);
+    if (indicator) {
+      m.albedo = isOn ? vec3(0.3, 1.0, 0.35) : vec3(0.85, 0.15, 0.12);
+      m.emissive = isOn ? vec3(0.25, 1.0, 0.35) * 4.0 : vec3(0.9, 0.12, 0.08) * 2.0;
+      m.roughness = 0.25;
+    } else {
+      m.albedo = vec3(0.32, 0.34, 0.38) + (n1 - 0.5) * 0.06;
+      m.metallic = 0.45;
+      m.roughness = 0.45;
+    }
+  } else if (h.id == 25) {
+    if (h.normal.y > 0.5) m.albedo = mix(vec3(0.20, 0.52, 0.16), vec3(0.32, 0.64, 0.22), n1);
+    else m.albedo = (px.y >= 13) ? vec3(0.22, 0.54, 0.17) : vec3(0.42, 0.29, 0.18);
+    m.roughness = 0.90;
+  }
+  return m;
+}
+
+// ============================================================================
+// SKY, GGX DIRECT BRDF & SAMPLING HELPERS
+// ============================================================================
+vec3 evalSky(vec3 rd, bool includeSunDisk) {
+  float h = clamp(rd.y, 0.0, 1.0);
+  vec3 sky = mix(uSkyHorizon, uSkyZenith, pow(h, 0.55));
+  if (rd.y < 0.0) sky = mix(uSkyHorizon, uSkyHorizon * 0.35, clamp(-rd.y * 3.0, 0.0, 1.0));
+  float sunCos = max(dot(rd, uSunDir), 0.0);
+  sky += uSunColor * pow(sunCos, 16.0) * 0.25 * uSunIntensity;
+  if (includeSunDisk && uSunDir.y > -0.05) {
+    float disk = smoothstep(0.9985, 0.9994, sunCos);
+    sky += uSunColor * disk * 14.0 * uSunIntensity;
+  }
+  if (uSunIntensity < 0.18 && rd.y > 0.05) {
+    ivec2 starCell = ivec2(floor(rd.xz / max(rd.y, 0.08) * 45.0));
+    float st = hash21(starCell, 555);
+    if (st > 0.993) sky += vec3(0.85, 0.90, 1.0) * (1.0 - uSunIntensity * 5.0) * 1.4;
+  }
+  return sky;
+}
+
+void buildONB(vec3 n, out vec3 t, out vec3 b) {
+  vec3 up = abs(n.y) < 0.999 ? vec3(0.0, 1.0, 0.0) : vec3(1.0, 0.0, 0.0);
+  t = normalize(cross(up, n));
+  b = cross(n, t);
+}
+
+vec3 sampleCosineHemisphere(vec3 n, inout uint rng) {
+  float r1 = rand(rng);
+  float r2 = rand(rng);
+  float phi = 2.0 * PI * r1;
+  float r = sqrt(r2);
+  vec3 t, b;
+  buildONB(n, t, b);
+  return normalize(t * (r * cos(phi)) + b * (r * sin(phi)) + n * sqrt(max(0.0, 1.0 - r2)));
+}
+
+vec3 sampleCone(vec3 dir, float spread, inout uint rng) {
+  float r1 = rand(rng);
+  float r2 = rand(rng);
+  float phi = 2.0 * PI * r1;
+  float rad = sqrt(r2) * spread;
+  vec3 t, b;
+  buildONB(dir, t, b);
+  return normalize(dir + (t * cos(phi) + b * sin(phi)) * rad);
+}
+
+// Analytical GGX specular + Lambertian diffuse for direct NEE (eliminates specular noise!)
+vec3 evalDirectBRDF(vec3 N, vec3 V, vec3 L, Material m) {
+  float NoL = max(dot(N, L), 0.0);
+  if (NoL <= 0.0) return vec3(0.0);
+  float NoV = max(dot(N, V), 0.001);
+  vec3 H = normalize(V + L);
+  float NoH = max(dot(N, H), 0.0);
+  float VoH = max(dot(V, H), 0.0);
+
+  vec3 F0 = mix(vec3(0.04), m.albedo, m.metallic);
+  vec3 F = F0 + (1.0 - F0) * pow(1.0 - VoH, 5.0);
+
+  float a = max(m.roughness * m.roughness, 0.04);
+  float a2 = a * a;
+  float denom = (NoH * NoH * (a2 - 1.0) + 1.0);
+  float D = a2 / max(PI * denom * denom, 1e-4);
+  float k = (m.roughness + 1.0);
+  k = (k * k) * 0.125;
+  float G = (NoV / (NoV * (1.0 - k) + k)) * (NoL / (NoL * (1.0 - k) + k));
+  vec3 spec = min((D * G * F) / max(4.0 * NoV * NoL, 0.05), vec3(4.0));
+
+  vec3 kD = (vec3(1.0) - F) * (1.0 - m.metallic);
+  vec3 diff = kD * m.albedo / PI;
+  return (diff + spec) * NoL;
+}
+
+// Evaluate one indoor area lamp fixture with soft shadow sampling
+vec3 evalSingleLamp(int idx, vec3 hitPos, vec3 N, vec3 V, Material mat, inout uint rng) {
+  vec3 lCenter = uLightPos[idx].xyz;
+  vec3 lHalf = uLightHalf[idx].xyz;
+  vec3 diffV = hitPos - lCenter;
+  vec3 rel = abs(diffV) / max(lHalf, vec3(0.1));
+
+  // Cull lights completely behind the surface plane before tracing
+  if (dot(N, lCenter - hitPos) + length(lHalf) <= 0.0) return vec3(0.0);
+  float approxDist = length(diffV);
+  if (approxDist > 20.0) return vec3(0.0);
+
+  vec3 lFaceN, t1, t2;
+  float ext1, ext2, extN;
+  if (rel.x >= rel.y && rel.x >= rel.z) {
+    lFaceN = vec3(diffV.x >= 0.0 ? 1.0 : -1.0, 0.0, 0.0);
+    t1 = vec3(0.0, 1.0, 0.0); t2 = vec3(0.0, 0.0, 1.0);
+    extN = lHalf.x; ext1 = lHalf.y; ext2 = lHalf.z;
+  } else if (rel.y >= rel.z) {
+    lFaceN = vec3(0.0, diffV.y >= 0.0 ? 1.0 : -1.0, 0.0);
+    t1 = vec3(1.0, 0.0, 0.0); t2 = vec3(0.0, 0.0, 1.0);
+    extN = lHalf.y; ext1 = lHalf.x; ext2 = lHalf.z;
+  } else {
+    lFaceN = vec3(0.0, 0.0, diffV.z >= 0.0 ? 1.0 : -1.0);
+    t1 = vec3(1.0, 0.0, 0.0); t2 = vec3(0.0, 1.0, 0.0);
+    extN = lHalf.z; ext1 = lHalf.x; ext2 = lHalf.y;
+  }
+
+  vec3 lSample = lCenter + lFaceN * (extN + 0.04)
+               + (rand(rng) * 2.0 - 1.0) * (ext1 * 0.85) * t1
+               + (rand(rng) * 2.0 - 1.0) * (ext2 * 0.85) * t2;
+  vec3 toL = lSample - hitPos;
+  float dist = length(toL);
+  vec3 L = toL / max(dist, 0.001);
+  if (dot(N, L) <= 0.0) return vec3(0.0);
+
+  vec3 sh = traceShadow(hitPos + N * 0.003, L, max(dist - 0.03, 0.01));
+  if (dot(sh, sh) < 1e-6) return vec3(0.0);
+
+  float lightCos = max(dot(lFaceN, -L), 0.22);
+  float atten = lightCos / max(dist * dist, 0.55);
+  return evalDirectBRDF(N, V, L, mat) * uLightCol[idx].rgb * atten * sh;
+}
+
+// Fast 1-bounce reflection probe for primary Glass & Water (zero 1-SPP Fresnel grain!)
+vec3 evalReflectionProbe(vec3 ro, vec3 rd) {
+  HitInfo rh = traceRay(ro, rd, 42.0, 0);
+  if (!rh.hit) return evalSky(rd, true);
+  Material rm = evalMaterial(rh);
+  if (dot(rm.emissive, rm.emissive) > 0.01) return rm.emissive;
+  vec3 col = rm.albedo * (uSkyHorizon * 0.30 + uSkyZenith * 0.15 + vec3(0.05));
+  if (uSunDir.y > 0.01 && uSunIntensity > 0.01) {
+    float ndl = max(dot(rh.normal, uSunDir), 0.0);
+    if (ndl > 0.0) {
+      vec3 sh = traceShadow(rh.pos + rh.normal * 0.003, uSunDir, 42.0);
+      col += rm.albedo * (1.0 / PI) * uSunColor * (uSunIntensity * 3.6) * ndl * sh;
+    }
+  }
+  for (int i = 0; i < 6; i++) {
+    if (i >= uLightCount) break;
+    vec3 toL = uLightPos[i].xyz - rh.pos;
+    float d = length(toL);
+    vec3 L = toL / max(d, 0.001);
+    float ndl = max(dot(rh.normal, L), 0.0);
+    if (ndl > 0.0 && d < 16.0) {
+      col += rm.albedo * (1.0 / PI) * uLightCol[i].rgb * ndl / max(d * d, 0.65) * 0.55;
+    }
+  }
+  return col;
+}
+
+vec3 encodeColor(vec3 lin) {
+  if (uUseFloat == 1) return lin;
+  return lin / (lin + vec3(1.0));
+}
+vec3 decodeColor(vec3 enc) {
+  if (uUseFloat == 1) return enc;
+  return enc / max(vec3(1.0) - enc, vec3(0.02));
+}
+
+void main() {
+  ivec2 pix = ivec2(gl_FragCoord.xy);
+  uint rng = uint(pix.x) * 1973u + uint(pix.y) * 9277u + uint(uFrameCount) * 26699u + 911u;
+  pcg(rng);
+
+  // Sub-pixel jitter for Temporal Anti-Aliasing when accumulating
+  vec2 jitter = (uFrameCount > 1) ? (vec2(rand(rng), rand(rng)) - 0.5) : vec2(0.0);
+  vec2 ndc = ((vec2(pix) + 0.5 + jitter) / uRes) * 2.0 - 1.0;
+  float aspect = uRes.x / uRes.y;
+
+  vec3 ro = uCamPos;
+  vec3 rd = normalize(uCamForward + uCamRight * (ndc.x * aspect * uTanHalfFov) + uCamUp * (ndc.y * uTanHalfFov));
+
+  vec3 radiance = vec3(0.0);
+  vec3 throughput = vec3(1.0);
+  int startMedium = 0;
+  bool lastWasDiffuse = false;
+
+  // Primary G-buffer for Albedo-Demodulated À-Trous Denoiser
+  vec3 gNormal = vec3(0.0, 1.0, 0.0);
+  float gDepth = 1.0;
+  float gBypass = 1.0;
+  vec3 gAlbedo = vec3(1.0);
+  float gRough = 1.0;
+
+  int totalSteps = uMaxBounces + 3;
+  int diffuseBounces = 0;
+
+  for (int bounce = 0; bounce < 8; bounce++) {
+    if (bounce >= totalSteps || diffuseBounces > uMaxBounces) break;
+
+    HitInfo h = traceRay(ro, rd, 64.0, startMedium);
+    if (!h.hit) {
+      vec3 skyCol = evalSky(rd, !lastWasDiffuse);
+      // Clamp indirect sky spikes slightly to prevent grazing fireflies
+      if (diffuseBounces > 0) skyCol = min(skyCol, vec3(8.0));
+      radiance += throughput * skyCol;
+      break;
+    }
+
+    if (startMedium == 9) {
+      throughput *= exp(-vec3(0.42, 0.12, 0.08) * h.t);
+    }
+
+    Material mat = evalMaterial(h);
+
+    if (bounce == 0) {
+      gNormal = h.normal;
+      gDepth = clamp(h.t / 40.0, 0.0, 1.0);
+      gRough = mat.roughness;
+      bool isSpecial = (h.id == 8 || h.id == 9 || dot(mat.emissive, mat.emissive) > 0.01 || mat.metallic > 0.6);
+      gBypass = isSpecial ? 1.0 : 0.0;
+      gAlbedo = isSpecial ? vec3(1.0) : max(mat.albedo, vec3(0.08));
+    }
+
+    // --- GLASS: DETERMINISTIC FRESNEL REFLECTION + CLEAN TRANSMISSION ON PRIMARY HIT ---
+    if (h.id == 8) {
+      float cosI = max(dot(-rd, h.normal), 0.0);
+      float F0 = mat.isGlassFrame ? 0.24 : 0.06;
+      float F = F0 + (1.0 - F0) * pow(1.0 - cosI, 5.0);
+      if (bounce == 0) {
+        vec3 refl = reflect(rd, h.normal);
+        radiance += throughput * F * evalReflectionProbe(h.pos + h.normal * 0.003, refl);
+        throughput *= (1.0 - F) * (mat.isGlassFrame ? vec3(0.75, 0.85, 0.90) : vec3(0.93, 0.98, 0.99));
+        ro = h.pos - h.normal * 0.002;
+        startMedium = 8;
+      } else {
+        if (rand(rng) < F) {
+          rd = reflect(rd, h.normal);
+          ro = h.pos + h.normal * 0.002;
+          startMedium = 0;
+          lastWasDiffuse = false;
+        } else {
+          throughput *= vec3(0.93, 0.98, 0.99);
+          ro = h.pos - h.normal * 0.002;
+          startMedium = 8;
+        }
+      }
+      continue;
+    }
+
+    // --- WATER: DETERMINISTIC FRESNEL REFLECTION + SNELL REFRACTION ON PRIMARY HIT ---
+    if (h.id == 9) {
+      vec3 wn = h.normal;
+      if (wn.y > 0.5) {
+        float phase = (uFrameCount <= 3) ? uTime * 2.0 : 1.0;
+        float wx = sin(h.pos.x * 9.0 + phase) * cos(h.pos.z * 7.5 - phase * 0.7) * 0.045;
+        float wz = cos(h.pos.z * 10.0 + phase * 0.8) * sin(h.pos.x * 7.0 + phase) * 0.045;
+        wn = normalize(vec3(wx, 1.0, wz));
+      }
+      float cosI = max(dot(-rd, wn), 0.0);
+      float F = 0.04 + 0.96 * pow(1.0 - cosI, 5.0);
+      vec3 refl = reflect(rd, wn);
+      vec3 refr = refract(rd, wn, 1.0 / 1.333);
+      if (bounce <= 1 && length(refr) > 0.01) {
+        radiance += throughput * F * evalReflectionProbe(h.pos + h.normal * 0.003, refl);
+        throughput *= (1.0 - F);
+        rd = normalize(refr);
+        ro = h.pos - h.normal * 0.002;
+        startMedium = 9;
+        lastWasDiffuse = false;
+      } else {
+        rd = (length(refr) > 0.01 && rand(rng) >= F) ? normalize(refr) : refl;
+        ro = h.pos + (dot(rd, h.normal) > 0.0 ? h.normal : -h.normal) * 0.002;
+        startMedium = (dot(rd, h.normal) < 0.0) ? 9 : 0;
+        lastWasDiffuse = false;
+      }
+      continue;
+    }
+
+    // --- EMISSIVE LIGHT SOURCE ---
+    if (dot(mat.emissive, mat.emissive) > 0.001) {
+      bool isSwitch = (h.id == 24);
+      if (!lastWasDiffuse || isSwitch) {
+        radiance += throughput * mat.emissive;
+      }
+      if (!isSwitch) break;
+    }
+
+    vec3 N = h.normal;
+    vec3 V = -rd;
+
+    // --- METALLIC PBR MIRROR / GLOSSY REFLECTION BRANCH ---
+    if (mat.metallic > 0.6) {
+      // Direct GGX highlight on metals from sun + lamps on primary hit
+      if (diffuseBounces == 0 && uSunDir.y > 0.01 && uSunIntensity > 0.01) {
+        vec3 sunSample = sampleCone(uSunDir, 0.042, rng);
+        if (dot(N, sunSample) > 0.0) {
+          vec3 sh = traceShadow(h.pos + N * 0.003, sunSample, 55.0);
+          radiance += throughput * evalDirectBRDF(N, V, sunSample, mat) * uSunColor * (uSunIntensity * 3.8) * sh;
+        }
+      }
+      vec3 F0 = mix(vec3(0.04), mat.albedo, mat.metallic);
+      vec3 F = F0 + (1.0 - F0) * pow(1.0 - max(dot(N, V), 0.0), 5.0);
+      vec3 refl = reflect(rd, N);
+      vec3 newRd = sampleCone(refl, mat.roughness * mat.roughness * 0.75, rng);
+      if (dot(newRd, N) <= 0.01) newRd = sampleCosineHemisphere(N, rng);
+      throughput *= F;
+      ro = h.pos + N * 0.003;
+      rd = newRd;
+      startMedium = 0;
+      lastWasDiffuse = false;
+      continue;
+    }
+
+    // --- DIRECT LIGHTING NEE (SUN + INDOOR AREA LAMPS) ---
+    // 1) Sun Direct Soft Shadow
+    if (uSunDir.y > 0.01 && uSunIntensity > 0.01) {
+      vec3 sunSample = sampleCone(uSunDir, 0.042, rng);
+      if (dot(N, sunSample) > 0.0) {
+        vec3 sh = traceShadow(h.pos + N * 0.003, sunSample, 55.0);
+        vec3 directSun = evalDirectBRDF(N, V, sunSample, mat) * uSunColor * (uSunIntensity * 3.8) * sh;
+        if (diffuseBounces > 0) directSun = min(directSun, vec3(6.0));
+        radiance += throughput * directSun;
+      }
+    }
+
+    // 2) Indoor Lamps NEE: Evaluate ALL active lamps on primary surfaces (zero 1-SPP lamp noise!)
+    if (uLightCount > 0) {
+      if (diffuseBounces == 0) {
+        for (int i = 0; i < 6; i++) {
+          if (i >= uLightCount) break;
+          radiance += throughput * evalSingleLamp(i, h.pos, N, V, mat, rng);
+        }
+      } else {
+        int idx = min(int(rand(rng) * float(uLightCount)), uLightCount - 1);
+        vec3 lampCol = evalSingleLamp(idx, h.pos, N, V, mat, rng) * float(uLightCount);
+        radiance += throughput * min(lampCol, vec3(5.0));
+      }
+    }
+
+    // --- INDIRECT MULTI-BOUNCE GI & COLOR BLEEDING ---
+    // Subtle glossy reflection on polished wood floors only when grazing, without firefly amplification
+    float NoV = max(dot(N, V), 0.001);
+    float F = 0.04 + 0.96 * pow(1.0 - NoV, 5.0);
+    if (mat.roughness < 0.35 && diffuseBounces == 0 && F > 0.14) {
+      // Deterministic glossy sheen probe on polished wood floors
+      vec3 refl = reflect(rd, N);
+      radiance += throughput * (F * 0.55) * min(evalReflectionProbe(h.pos + N * 0.003, refl), vec3(4.5));
+    }
+
+    throughput *= mat.albedo * (1.0 - mat.metallic);
+    ro = h.pos + N * 0.003;
+    rd = sampleCosineHemisphere(N, rng);
+    startMedium = 0;
+    lastWasDiffuse = true;
+    diffuseBounces++;
+
+    if (bounce >= 3) {
+      float p = clamp(max(throughput.r, max(throughput.g, throughput.b)), 0.10, 0.95);
+      if (rand(rng) > p) break;
+      throughput /= p;
+    }
+  }
+
+  radiance = min(max(radiance, vec3(0.0)), vec3(18.0));
+
+  vec3 finalLin = radiance;
+  if (uFrameCount > 1) {
+    vec3 prevEnc = texelFetch(uPrevAccum, pix, 0).rgb;
+    vec3 prevLin = decodeColor(prevEnc);
+    float w = 1.0 / float(uFrameCount);
+    finalLin = mix(prevLin, radiance, w);
+  }
+
+  outAccum = vec4(encodeColor(finalLin), gDepth);
+  outGBuf = vec4(gNormal * 0.5 + 0.5, gBypass);
+  outAlbedo = vec4(gAlbedo, gRough);
+}
+`;
+
+// 3-Pass Albedo-Demodulated Edge-Stopping À-Trous Wavelet Denoiser
+const FS_DENOISE = `#version 300 es
+precision highp float;
+precision highp int;
+
+in vec2 vUv;
+out vec4 outColor;
+
+uniform sampler2D uColorTex;
+uniform sampler2D uOrigTex;
+uniform sampler2D uGBufTex;
+uniform sampler2D uAlbedoTex;
+uniform ivec2 uTexSize;
+uniform int uStep;
+uniform int uPass;    // 0: demodulate + filter, 1: filter irradiance, 2: filter + remodulate + mix
+uniform float uMix;
+uniform int uUseFloat;
+
+vec3 decodeColor(vec3 enc) {
+  if (uUseFloat == 1) return enc;
+  return enc / max(vec3(1.0) - enc, vec3(0.02));
+}
+vec3 encodeColor(vec3 lin) {
+  if (uUseFloat == 1) return lin;
+  return lin / (lin + vec3(1.0));
+}
+
+void main() {
+  ivec2 p = ivec2(gl_FragCoord.xy);
+  vec4 c0Raw = texelFetch(uColorTex, p, 0);
+  float d0 = c0Raw.a;
+  vec4 g0 = texelFetch(uGBufTex, p, 0);
+  vec3 n0 = normalize(g0.rgb * 2.0 - 1.0);
+  float bypass0 = g0.a;
+  vec3 alb0 = max(texelFetch(uAlbedoTex, p, 0).rgb, vec3(0.08));
+
+  // Sky, Emissive lamps, Metals, Glass & Water bypass irradiance blur to stay razor crisp
+  if (bypass0 > 0.5) {
+    if (uPass == 2) outColor = texelFetch(uOrigTex, p, 0);
+    else            outColor = c0Raw;
+    return;
+  }
+
+  vec3 c0 = decodeColor(c0Raw.rgb);
+  if (uPass == 0) c0 = min(c0 / alb0, vec3(14.0));
+  float lum0 = dot(c0, vec3(0.299, 0.587, 0.114));
+
+  const float kW[3] = float[3](0.25, 0.50, 0.25);
+  vec3 sum = vec3(0.0);
+  float wSum = 0.0;
+
+  for (int dy = -1; dy <= 1; dy++) {
+    for (int dx = -1; dx <= 1; dx++) {
+      ivec2 q = clamp(p + ivec2(dx, dy) * uStep, ivec2(0), uTexSize - ivec2(1));
+      vec4 gq = texelFetch(uGBufTex, q, 0);
+      if (gq.a > 0.5) continue;
+
+      vec4 cqRaw = texelFetch(uColorTex, q, 0);
+      float dq = cqRaw.a;
+      vec3 nq = normalize(gq.rgb * 2.0 - 1.0);
+
+      vec3 cq = decodeColor(cqRaw.rgb);
+      if (uPass == 0) {
+        vec3 albq = max(texelFetch(uAlbedoTex, q, 0).rgb, vec3(0.08));
+        cq = min(cq / albq, vec3(14.0));
+      }
+
+      float wKernel = kW[dx + 1] * kW[dy + 1];
+      float wNorm = pow(max(dot(n0, nq), 0.0), 48.0);
+      float wDepth = exp(-abs(d0 - dq) * 65.0);
+      // Wide luminance sigma so noisy GI melts smoothly while preserving sharp sunlight shadow borders
+      float lumq = dot(cq, vec3(0.299, 0.587, 0.114));
+      float sigmaL = (uPass == 0) ? (1.8 + 1.4 * lum0) : (1.1 + 1.0 * lum0);
+      float wLum = exp(-abs(lum0 - lumq) / sigmaL);
+
+      float w = wKernel * wNorm * wDepth * wLum;
+      sum += cq * w;
+      wSum += w;
+    }
+  }
+
+  vec3 filtered = (wSum > 1e-5) ? (sum / wSum) : c0;
+
+  if (uPass == 2) {
+    // Remodulate with crisp 16x16 texture Albedo and blend smoothly with temporally accumulated result
+    vec3 remod = filtered * alb0;
+    vec3 orig = decodeColor(texelFetch(uOrigTex, p, 0).rgb);
+    vec3 finalCol = mix(orig, remod, uMix);
+    outColor = vec4(encodeColor(finalCol), d0);
+  } else {
+    outColor = vec4(encodeColor(filtered), d0);
+  }
+}
+`;
+
+// Manual Bilinear Upscale + ACES Filmic Tonemapping + sRGB Output
+const FS_DISPLAY = `#version 300 es
+precision highp float;
+precision highp int;
+
+in vec2 vUv;
+out vec4 fragColor;
+
+uniform sampler2D uInputTex;
+uniform vec2 uTexSize;
+uniform int uUseFloat;
+
+vec3 decodeColor(vec3 enc) {
+  if (uUseFloat == 1) return enc;
+  return enc / max(vec3(1.0) - enc, vec3(0.02));
+}
+
+vec3 fetchLin(ivec2 p, ivec2 maxP) {
+  return decodeColor(texelFetch(uInputTex, clamp(p, ivec2(0), maxP), 0).rgb);
+}
+
+vec3 aces(vec3 x) {
+  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+}
+
+void main() {
+  vec2 tc = vUv * uTexSize - 0.5;
+  ivec2 p0 = ivec2(floor(tc));
+  vec2 f = fract(tc);
+  ivec2 maxP = ivec2(uTexSize) - ivec2(1);
+
+  vec3 c00 = fetchLin(p0, maxP);
+  vec3 c10 = fetchLin(p0 + ivec2(1, 0), maxP);
+  vec3 c01 = fetchLin(p0 + ivec2(0, 1), maxP);
+  vec3 c11 = fetchLin(p0 + ivec2(1, 1), maxP);
+  vec3 col = mix(mix(c00, c10, f.x), mix(c01, c11, f.x), f.y);
+
+  col *= 1.05;
+  col = aces(col);
+  col = pow(col, vec3(1.0 / 2.2));
+
+  vec2 vig = vUv * 2.0 - 1.0;
+  col *= 1.0 - dot(vig, vig) * 0.05;
+
+  fragColor = vec4(col, 1.0);
+}
+`;
+
+// ============================================================================
+// 5. WEBGL2 INITIALIZATION & EXTENSION FALLBACK
+// ============================================================================
+const canvas = document.getElementById("glCanvas");
+const errorOverlay = document.getElementById("errorOverlay");
+
+function showFatalError(msg) {
+  errorOverlay.style.display = "block";
+  errorOverlay.textContent = "WebGL2 Initialization / Shader Error:\n\n" + msg;
+  throw new Error(msg);
+}
+
+const gl = canvas.getContext("webgl2", {
+  antialias: false, alpha: false, depth: false, stencil: false,
+  powerPreference: "high-performance"
+});
+if (!gl) showFatalError("Your browser or GPU driver does not support WebGL2.");
+
+const extFloat = gl.getExtension("EXT_color_buffer_float");
+const extHalfFloat = gl.getExtension("EXT_color_buffer_half_float");
+
+let accumInternalFmt = gl.RGBA8;
+let accumType = gl.UNSIGNED_BYTE;
+let useFloatBuffer = 0;
+let bufferModeLabel = "RGBA8 (Fallback)";
+
+function testColorFormat(internalFmt, type) {
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texImage2D(gl.TEXTURE_2D, 0, internalFmt, 4, 4, 0, gl.RGBA, type, null);
+  const fbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.deleteFramebuffer(fbo);
+  gl.deleteTexture(tex);
+  return ok;
+}
+
+if (extFloat && testColorFormat(gl.RGBA32F, gl.FLOAT)) {
+  accumInternalFmt = gl.RGBA32F;
+  accumType = gl.FLOAT;
+  useFloatBuffer = 1;
+  bufferModeLabel = "RGBA32F (Float)";
+} else if ((extFloat || extHalfFloat) && testColorFormat(gl.RGBA16F, gl.HALF_FLOAT)) {
+  accumInternalFmt = gl.RGBA16F;
+  accumType = gl.HALF_FLOAT;
+  useFloatBuffer = 1;
+  bufferModeLabel = "RGBA16F (Half)";
+}
+document.getElementById("fmtVal").textContent = bufferModeLabel;
+
+function compileShader(type, src) {
+  const s = gl.createShader(type);
+  gl.shaderSource(s, src);
+  gl.compileShader(s);
+  if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) {
+    showFatalError(gl.getShaderInfoLog(s) + "\n\n" + src.split("\n").map((l, i) => `${i + 1}: ${l}`).join("\n"));
+  }
+  return s;
+}
+
+function createProgram(vsSrc, fsSrc) {
+  const p = gl.createProgram();
+  const vs = compileShader(gl.VERTEX_SHADER, vsSrc);
+  const fs = compileShader(gl.FRAGMENT_SHADER, fsSrc);
+  gl.attachShader(p, vs);
+  gl.attachShader(p, fs);
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    showFatalError("Program link failed:\n" + gl.getProgramInfoLog(p));
+  }
+  gl.deleteShader(vs);
+  gl.deleteShader(fs);
+  return p;
+}
+
+const progPT = createProgram(VS_QUAD, FS_PATHTRACE);
+const progDenoise = createProgram(VS_QUAD, FS_DENOISE);
+const progDisplay = createProgram(VS_QUAD, FS_DISPLAY);
+const emptyVAO = gl.createVertexArray();
+
+const locPT = {
+  uVoxelTex: gl.getUniformLocation(progPT, "uVoxelTex"),
+  uPrevAccum: gl.getUniformLocation(progPT, "uPrevAccum"),
+  uRes: gl.getUniformLocation(progPT, "uRes"),
+  uCamPos: gl.getUniformLocation(progPT, "uCamPos"),
+  uCamForward: gl.getUniformLocation(progPT, "uCamForward"),
+  uCamRight: gl.getUniformLocation(progPT, "uCamRight"),
+  uCamUp: gl.getUniformLocation(progPT, "uCamUp"),
+  uTanHalfFov: gl.getUniformLocation(progPT, "uTanHalfFov"),
+  uFrameCount: gl.getUniformLocation(progPT, "uFrameCount"),
+  uMaxBounces: gl.getUniformLocation(progPT, "uMaxBounces"),
+  uTime: gl.getUniformLocation(progPT, "uTime"),
+  uSunDir: gl.getUniformLocation(progPT, "uSunDir"),
+  uSunColor: gl.getUniformLocation(progPT, "uSunColor"),
+  uSkyZenith: gl.getUniformLocation(progPT, "uSkyZenith"),
+  uSkyHorizon: gl.getUniformLocation(progPT, "uSkyHorizon"),
+  uSunIntensity: gl.getUniformLocation(progPT, "uSunIntensity"),
+  uLightCount: gl.getUniformLocation(progPT, "uLightCount"),
+  uLightPos: gl.getUniformLocation(progPT, "uLightPos"),
+  uLightHalf: gl.getUniformLocation(progPT, "uLightHalf"),
+  uLightCol: gl.getUniformLocation(progPT, "uLightCol"),
+  uUseFloat: gl.getUniformLocation(progPT, "uUseFloat")
+};
+
+const locDN = {
+  uColorTex: gl.getUniformLocation(progDenoise, "uColorTex"),
+  uOrigTex: gl.getUniformLocation(progDenoise, "uOrigTex"),
+  uGBufTex: gl.getUniformLocation(progDenoise, "uGBufTex"),
+  uAlbedoTex: gl.getUniformLocation(progDenoise, "uAlbedoTex"),
+  uTexSize: gl.getUniformLocation(progDenoise, "uTexSize"),
+  uStep: gl.getUniformLocation(progDenoise, "uStep"),
+  uPass: gl.getUniformLocation(progDenoise, "uPass"),
+  uMix: gl.getUniformLocation(progDenoise, "uMix"),
+  uUseFloat: gl.getUniformLocation(progDenoise, "uUseFloat")
+};
+
+const locDisp = {
+  uInputTex: gl.getUniformLocation(progDisplay, "uInputTex"),
+  uTexSize: gl.getUniformLocation(progDisplay, "uTexSize"),
+  uUseFloat: gl.getUniformLocation(progDisplay, "uUseFloat")
+};
+
+// Build voxel world & upload 3D RG8UI texture
+buildDuplexHouse();
+const voxelTex = gl.createTexture();
+gl.bindTexture(gl.TEXTURE_3D, voxelTex);
+gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
+gl.texImage3D(gl.TEXTURE_3D, 0, gl.RG8UI, GX, GY, GZ, 0, gl.RG_INTEGER, gl.UNSIGNED_BYTE, voxelData);
+
+function uploadVoxelBox(x0, y0, z0, x1, y1, z1) {
+  const w = x1 - x0 + 1, h = y1 - y0 + 1, d = z1 - z0 + 1;
+  const buf = new Uint8Array(w * h * d * 2);
+  let p = 0;
+  for (let z = z0; z <= z1; z++)
+    for (let y = y0; y <= y1; y++)
+      for (let x = x0; x <= x1; x++) {
+        const i = vIdx(x, y, z);
+        buf[p++] = voxelData[i];
+        buf[p++] = voxelData[i + 1];
+      }
+  gl.bindTexture(gl.TEXTURE_3D, voxelTex);
+  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+  gl.texSubImage3D(gl.TEXTURE_3D, 0, x0, y0, z0, w, h, d, gl.RG_INTEGER, gl.UNSIGNED_BYTE, buf);
+}
+
+// Create MRT Textures & FBOs (3 attachments for Path Tracer: Accum, GBuf, Albedo)
+function makeTex2D() {
+  const t = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, t);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  return t;
+}
+
+const accumTex = [makeTex2D(), makeTex2D()];
+const gbufTex = makeTex2D();
+const albedoTex = makeTex2D();
+const denoiseTex = [makeTex2D(), makeTex2D()];
+
+const accumFBO = [gl.createFramebuffer(), gl.createFramebuffer()];
+const denoiseFBO = [gl.createFramebuffer(), gl.createFramebuffer()];
+
+for (let i = 0; i < 2; i++) {
+  gl.bindFramebuffer(gl.FRAMEBUFFER, accumFBO[i]);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, accumTex[i], 0);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT1, gl.TEXTURE_2D, gbufTex, 0);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT2, gl.TEXTURE_2D, albedoTex, 0);
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
+
+  gl.bindFramebuffer(gl.FRAMEBUFFER, denoiseFBO[i]);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, denoiseTex[i], 0);
+  gl.drawBuffers([gl.COLOR_ATTACHMENT0]);
+}
+gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+
+let renderW = 640, renderH = 360;
+let resScale = 0.60;
+let maxBounces = 3;
+let sunParam = 0.28;
+let denoiseEnabled = true;
+let frameCount = 1;
+let ping = 0;
+
+function resetAccumulation() { frameCount = 1; }
+
+function resizeRenderTargets() {
+  const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+  canvas.width = Math.max(320, Math.floor(window.innerWidth * dpr));
+  canvas.height = Math.max(200, Math.floor(window.innerHeight * dpr));
+
+  renderW = Math.max(128, Math.floor(canvas.width * resScale));
+  renderH = Math.max(72, Math.floor(canvas.height * resScale));
+
+  for (let i = 0; i < 2; i++) {
+    gl.bindTexture(gl.TEXTURE_2D, accumTex[i]);
+    gl.texImage2D(gl.TEXTURE_2D, 0, accumInternalFmt, renderW, renderH, 0, gl.RGBA, accumType, null);
+    gl.bindTexture(gl.TEXTURE_2D, denoiseTex[i]);
+    gl.texImage2D(gl.TEXTURE_2D, 0, accumInternalFmt, renderW, renderH, 0, gl.RGBA, accumType, null);
+  }
+  gl.bindTexture(gl.TEXTURE_2D, gbufTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, renderW, renderH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  gl.bindTexture(gl.TEXTURE_2D, albedoTex);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, renderW, renderH, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+
+  document.getElementById("resVal").textContent = `${renderW}x${renderH}`;
+  resetAccumulation();
+}
+window.addEventListener("resize", resizeRenderTargets);
+resizeRenderTargets();
+
+// ============================================================================
+// 6. MERGED AREA INDOOR LIGHTS (MAX 5 FIXTURES -> ZERO MULTI-LIGHT VARIANCE!)
+// ============================================================================
+const activeLightPos = new Float32Array(6 * 4);
+const activeLightHalf = new Float32Array(6 * 4);
+const activeLightCol = new Float32Array(6 * 4);
+let activeLightCount = 0;
+
+function rebuildActiveLights() {
+  activeLightCount = 0;
+  const pushLight = (cx, cy, cz, hx, hy, hz, r, g, b) => {
+    if (activeLightCount >= 6) return;
+    const o = activeLightCount * 4;
+    activeLightPos[o] = cx; activeLightPos[o + 1] = cy; activeLightPos[o + 2] = cz; activeLightPos[o + 3] = 1;
+    activeLightHalf[o] = hx; activeLightHalf[o + 1] = hy; activeLightHalf[o + 2] = hz; activeLightHalf[o + 3] = 1;
+    activeLightCol[o] = r; activeLightCol[o + 1] = g; activeLightCol[o + 2] = b; activeLightCol[o + 3] = 1;
+    activeLightCount++;
+  };
+
+  if (sceneState.chandelierOn) {
+    // Merged 2x2 Living Room Chandelier area box
+    pushLight(18.0, 7.5, 10.0, 1.0, 0.5, 1.0, 32.0, 22.5, 11.8);
+  }
+  if (sceneState.fireplaceOn) {
+    pushLight(9.5, 2.5, 5.5, 0.45, 0.45, 0.45, 24.0, 10.0, 2.8);
+    pushLight(7.5, 5.5, 7.5, 0.48, 0.48, 0.48, 16.0, 12.0, 6.8);
+  }
+  if (sceneState.bed

@@ -1,0 +1,574 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>流光体素 · Minecraft Voxel Tracer</title>
+  <style>
+    :root {
+      --bg-canvas: #FAF9F5;
+      --bg-soft: #F5F4ED;
+      --bg-hover: #F3F1E9;
+      --bg-active: #F0EEE6;
+      --hairline: #E8E6DC;
+
+      --ink: #141413;
+      --ink-secondary: #5E5D59;
+      --ink-muted: #87867F;
+
+      --terracotta: #D97757;
+      --terracotta-text: #C96442;
+      --terracotta-hover: #BA5B38;
+      --terracotta-tint: rgba(217, 119, 87, 0.10);
+      --terracotta-line: rgba(201, 100, 66, 0.24);
+
+      --font-serif: "Anthropic Serif", "Source Serif 4", "Noto Serif", "Liberation Serif", Georgia, "Noto Serif SC", "Source Han Serif SC", serif;
+      --font-sans: "Anthropic Sans", "Fira Sans", "Cantarell", "Noto Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans CJK SC", sans-serif;
+      --font-mono: "JetBrains Mono", "Source Code Pro", "Liberation Mono", monospace;
+    }
+
+    *,
+    *::before,
+    *::after {
+      box-sizing: border-box;
+    }
+
+    html {
+      color-scheme: light;
+      background-color: var(--bg-canvas);
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background-color: var(--bg-canvas);
+      color: var(--ink);
+      font-family: var(--font-sans);
+      font-size: 16px;
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+      -moz-osx-font-smoothing: grayscale;
+    }
+
+    .page {
+      max-width: 720px;
+      margin: 0 auto;
+      padding: clamp(72px, 12vh, 132px) clamp(24px, 6vw, 48px) 96px;
+    }
+
+    /* Hero */
+    .hero {
+      margin-bottom: clamp(72px, 10vh, 88px);
+    }
+
+    .eyebrow {
+      margin: 0 0 14px;
+      font-size: 0.875rem;
+      font-weight: 400;
+      letter-spacing: 0.03em;
+      color: var(--ink-muted);
+    }
+
+    .hero-title {
+      margin: 0 0 16px;
+      font-family: var(--font-serif);
+      font-size: clamp(2.25rem, 5vw, 3.25rem);
+      font-weight: 400;
+      line-height: 1.12;
+      letter-spacing: -0.025em;
+      color: var(--ink);
+    }
+
+    .hero-subtitle {
+      margin: 0 0 32px;
+      font-size: 1.0625rem;
+      font-weight: 400;
+      line-height: 1.6;
+      color: var(--ink-secondary);
+    }
+
+    .hero-cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 11px 22px;
+      border-radius: 9999px;
+      background-color: var(--terracotta);
+      color: var(--bg-canvas);
+      font-size: 0.9375rem;
+      font-weight: 500;
+      line-height: 1.2;
+      text-decoration: none;
+      transition: background-color 180ms ease;
+    }
+
+    .hero-cta:hover {
+      background-color: var(--terracotta-hover);
+    }
+
+    .hero-cta:focus-visible {
+      outline: 2px solid var(--terracotta-text);
+      outline-offset: 3px;
+    }
+
+    /* Filter Tabs */
+    .filter-nav {
+      display: flex;
+      align-items: center;
+      gap: 28px;
+      margin-bottom: 48px;
+      border-bottom: 1px solid var(--hairline);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .filter-nav::-webkit-scrollbar {
+      display: none;
+    }
+
+    .filter-tab {
+      position: relative;
+      appearance: none;
+      background: transparent;
+      border: none;
+      padding: 0 0 12px;
+      font-family: inherit;
+      font-size: 0.9375rem;
+      font-weight: 400;
+      line-height: 1.4;
+      color: var(--ink-muted);
+      white-space: nowrap;
+      cursor: pointer;
+      transition: color 150ms ease;
+    }
+
+    .filter-tab:hover {
+      color: var(--ink);
+    }
+
+    .filter-tab[aria-selected="true"] {
+      color: var(--ink);
+      font-weight: 500;
+    }
+
+    .filter-tab[aria-selected="true"]::after {
+      content: "";
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 1.5px;
+      background-color: var(--ink);
+    }
+
+    .filter-tab:focus-visible {
+      outline: 2px solid var(--terracotta-text);
+      outline-offset: 2px;
+      border-radius: 3px;
+    }
+
+    /* Archive Index Sections */
+    .catalog {
+      display: flex;
+      flex-direction: column;
+      gap: 60px;
+    }
+
+    .catalog-section[hidden] {
+      display: none;
+    }
+
+    .section-heading {
+      margin: 0 0 12px;
+      font-size: 0.875rem;
+      font-weight: 500;
+      letter-spacing: 0.01em;
+      color: var(--ink-muted);
+    }
+
+    .index-list {
+      margin: 0;
+      padding: 0;
+      list-style: none;
+      border-top: 1px solid var(--hairline);
+    }
+
+    .index-item {
+      border-bottom: 1px solid var(--hairline);
+    }
+
+    .index-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      padding: 20px 16px;
+      margin: 0 -16px;
+      border-radius: 8px;
+      text-decoration: none;
+      color: inherit;
+      transition: background-color 180ms ease;
+    }
+
+    .index-row:hover {
+      background-color: var(--bg-hover);
+    }
+
+    .index-row:active {
+      background-color: var(--bg-active);
+    }
+
+    .index-row:focus-visible {
+      outline: 2px solid var(--terracotta-text);
+      outline-offset: -2px;
+    }
+
+    .row-main {
+      min-width: 0;
+      flex: 1;
+      display: grid;
+      grid-template-columns: minmax(176px, 212px) minmax(0, 1fr);
+      align-items: baseline;
+      gap: 4px 20px;
+    }
+
+    .row-title {
+      font-size: 1rem;
+      font-weight: 500;
+      line-height: 1.45;
+      color: var(--ink);
+    }
+
+    .row-note {
+      font-size: 0.9375rem;
+      font-weight: 400;
+      line-height: 1.45;
+      color: var(--ink-secondary);
+    }
+
+    .rec-accent {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      color: var(--terracotta-text);
+      font-weight: 500;
+    }
+
+    .rec-dot {
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background-color: var(--terracotta);
+      flex-shrink: 0;
+    }
+
+    .broken-tag {
+      display: inline-block;
+      margin-left: 8px;
+      padding: 1px 7px;
+      border-radius: 9999px;
+      font-size: 0.72rem;
+      font-weight: 500;
+      line-height: 1.45;
+      color: #9E5137;
+      background-color: var(--terracotta-tint);
+      border: 1px solid var(--terracotta-line);
+      vertical-align: 1px;
+    }
+
+    .index-row--muted .row-title {
+      color: var(--ink-secondary);
+    }
+
+    .index-row--muted .row-note,
+    .index-row--muted .row-ver {
+      color: var(--ink-muted);
+    }
+
+    .row-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .row-ver {
+      font-family: var(--font-mono);
+      font-size: 0.8125rem;
+      font-weight: 400;
+      color: var(--ink-muted);
+    }
+
+    .row-arrow {
+      color: var(--ink-muted);
+      transition: transform 180ms ease, color 180ms ease;
+    }
+
+    .index-row:hover .row-arrow {
+      color: var(--ink);
+      transform: translate(1.5px, -1.5px);
+    }
+
+    /* Footer */
+    .footer {
+      margin-top: 72px;
+      padding-top: 24px;
+      border-top: 1px solid var(--hairline);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px 24px;
+      flex-wrap: wrap;
+      font-size: 0.8125rem;
+      color: var(--ink-muted);
+    }
+
+    .footer-controls {
+      margin: 0;
+    }
+
+    .footer-link {
+      font-family: var(--font-mono);
+      font-size: 0.8125rem;
+      color: var(--ink-secondary);
+      text-decoration: none;
+      border-bottom: 1px solid transparent;
+      transition: color 150ms ease, border-color 150ms ease;
+    }
+
+    .footer-link:hover {
+      color: var(--terracotta-text);
+      border-bottom-color: var(--terracotta-line);
+    }
+
+    .footer-link:focus-visible {
+      outline: 2px solid var(--terracotta-text);
+      outline-offset: 3px;
+      border-radius: 2px;
+    }
+
+    @media (max-width: 580px) {
+      .index-row {
+        gap: 16px;
+        padding: 18px 12px;
+        margin: 0 -12px;
+      }
+
+      .row-main {
+        grid-template-columns: 1fr;
+        gap: 4px;
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .hero-cta,
+      .filter-tab,
+      .index-row,
+      .row-arrow,
+      .footer-link {
+        transition: none;
+      }
+
+      .index-row:hover .row-arrow {
+        transform: none;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header class="hero">
+      <p class="eyebrow">Minecraft Voxel Tracer</p>
+      <h1 class="hero-title">流光体素</h1>
+      <p class="hero-subtitle">WebGL2 实时体素路径追踪归档。</p>
+      <a class="hero-cta" href="web/gemini_4_neon_high_web_v3.html" target="_blank" rel="noopener">
+        <span>进入 LuxVoxel v3</span>
+        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+          <path d="M3.5 10.5L10.5 3.5M10.5 3.5H4.5M10.5 3.5V9.5" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </a>
+    </header>
+
+    <nav class="filter-nav" role="tablist" aria-label="版本分类筛选">
+      <button type="button" class="filter-tab" role="tab" data-filter="all" aria-selected="true">全部</button>
+      <button type="button" class="filter-tab" role="tab" data-filter="web" aria-selected="false">Web</button>
+      <button type="button" class="filter-tab" role="tab" data-filter="aistudio" aria-selected="false">AI Studio</button>
+      <button type="button" class="filter-tab" role="tab" data-filter="prompts" aria-selected="false">Prompts</button>
+    </nav>
+
+    <main class="catalog">
+      <section class="catalog-section" data-category="web" aria-labelledby="heading-web">
+        <h2 class="section-heading" id="heading-web">Web</h2>
+        <ul class="index-list">
+          <li class="index-item">
+            <a class="index-row" href="web/gemini_4_neon_high_web_v3.html" target="_blank" rel="noopener">
+              <div class="row-main">
+                <span class="row-title">LuxVoxel · 流光体素</span>
+                <span class="row-note">SVGF 重投影 · <span class="rec-accent"><span class="rec-dot" aria-hidden="true"></span>推荐</span></span>
+              </div>
+              <div class="row-meta">
+                <span class="row-ver">v3</span>
+                <svg class="row-arrow" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                  <path d="M3.5 10.5L10.5 3.5M10.5 3.5H4.5M10.5 3.5V9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
+            </a>
+          </li>
+          <li class="index-item">
+            <a class="index-row" href="web/gemini_4_neon_high_web_v2.html" target="_blank" rel="noopener">
+              <div class="row-main">
+                <span class="row-title">SVGF 动态降噪版</span>
+                <span class="row-note">时序重投影与解调</span>
+              </div>
+              <div class="row-meta">
+                <span class="row-ver">v2</span>
+                <svg class="row-arrow" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                  <path d="M3.5 10.5L10.5 3.5M10.5 3.5H4.5M10.5 3.5V9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
+            </a>
+          </li>
+          <li class="index-item">
+            <a class="index-row" href="web/gemini_4_neon_high_web_v1.html" target="_blank" rel="noopener">
+              <div class="row-main">
+                <span class="row-title">体素路径追踪首版</span>
+                <span class="row-note">中文基线原型</span>
+              </div>
+              <div class="row-meta">
+                <span class="row-ver">v1</span>
+                <svg class="row-arrow" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                  <path d="M3.5 10.5L10.5 3.5M10.5 3.5H4.5M10.5 3.5V9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
+            </a>
+          </li>
+        </ul>
+      </section>
+
+      <section class="catalog-section" data-category="aistudio" aria-labelledby="heading-aistudio">
+        <h2 class="section-heading" id="heading-aistudio">AI Studio</h2>
+        <ul class="index-list">
+          <li class="index-item">
+            <a class="index-row" href="ai-studio/gemini_4_neon_high_ai_studio_v3.html" target="_blank" rel="noopener">
+              <div class="row-main">
+                <span class="row-title">AI Studio 终版</span>
+                <span class="row-note">5-Pass 英文完整版</span>
+              </div>
+              <div class="row-meta">
+                <span class="row-ver">v3</span>
+                <svg class="row-arrow" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                  <path d="M3.5 10.5L10.5 3.5M10.5 3.5H4.5M10.5 3.5V9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
+            </a>
+          </li>
+          <li class="index-item">
+            <a class="index-row index-row--muted" href="ai-studio/gemini_4_neon_high_ai_studio_v2.html" target="_blank" rel="noopener">
+              <div class="row-main">
+                <span class="row-title">AI Studio 迭代稿<span class="broken-tag">残缺</span></span>
+                <span class="row-note">代码截断 · 不可运行</span>
+              </div>
+              <div class="row-meta">
+                <span class="row-ver">v2</span>
+                <svg class="row-arrow" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                  <path d="M3.5 10.5L10.5 3.5M10.5 3.5H4.5M10.5 3.5V9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
+            </a>
+          </li>
+          <li class="index-item">
+            <a class="index-row" href="ai-studio/gemini_4_neon_high_ai_studio_v1.html" target="_blank" rel="noopener">
+              <div class="row-main">
+                <span class="row-title">AI Studio 基准版</span>
+                <span class="row-note">英文 4-Pass 原型</span>
+              </div>
+              <div class="row-meta">
+                <span class="row-ver">v1</span>
+                <svg class="row-arrow" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                  <path d="M3.5 10.5L10.5 3.5M10.5 3.5H4.5M10.5 3.5V9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
+            </a>
+          </li>
+        </ul>
+      </section>
+
+      <section class="catalog-section" data-category="prompts" aria-labelledby="heading-prompts">
+        <h2 class="section-heading" id="heading-prompts">Prompts</h2>
+        <ul class="index-list">
+          <li class="index-item">
+            <a class="index-row" href="prompts/gemini_raw_prompt.md" target="_blank" rel="noopener">
+              <div class="row-main">
+                <span class="row-title">原始需求</span>
+                <span class="row-note">初版体素光追规格</span>
+              </div>
+              <div class="row-meta">
+                <span class="row-ver">raw</span>
+                <svg class="row-arrow" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                  <path d="M3.5 10.5L10.5 3.5M10.5 3.5H4.5M10.5 3.5V9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
+            </a>
+          </li>
+          <li class="index-item">
+            <a class="index-row" href="prompts/gemini_refined_prompt.md" target="_blank" rel="noopener">
+              <div class="row-main">
+                <span class="row-title">架构精修</span>
+                <span class="row-note">强制 SVGF 与 3-MRT</span>
+              </div>
+              <div class="row-meta">
+                <span class="row-ver">refined</span>
+                <svg class="row-arrow" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                  <path d="M3.5 10.5L10.5 3.5M10.5 3.5H4.5M10.5 3.5V9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
+            </a>
+          </li>
+          <li class="index-item">
+            <a class="index-row" href="prompts/gemini_open_prompt.md" target="_blank" rel="noopener">
+              <div class="row-main">
+                <span class="row-title">开放目标</span>
+                <span class="row-note">只定画质红线</span>
+              </div>
+              <div class="row-meta">
+                <span class="row-ver">open</span>
+                <svg class="row-arrow" width="14" height="14" viewBox="0 0 14 14" fill="none" aria-hidden="true">
+                  <path d="M3.5 10.5L10.5 3.5M10.5 3.5H4.5M10.5 3.5V9.5" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"/>
+                </svg>
+              </div>
+            </a>
+          </li>
+        </ul>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <p class="footer-controls">WASD 移动 · E 交互 · Esc 释放鼠标</p>
+      <a class="footer-link" href="README.md" target="_blank" rel="noopener">README.md</a>
+    </footer>
+  </div>
+
+  <script>
+    (function () {
+      const tabs = Array.from(document.querySelectorAll('.filter-tab'));
+      const sections = Array.from(document.querySelectorAll('.catalog-section'));
+
+      function selectFilter(filter) {
+        tabs.forEach((tab) => {
+          tab.setAttribute('aria-selected', String(tab.dataset.filter === filter));
+        });
+
+        sections.forEach((section) => {
+          section.hidden = filter !== 'all' && section.dataset.category !== filter;
+        });
+      }
+
+      tabs.forEach((tab) => {
+        tab.addEventListener('click', () => {
+          selectFilter(tab.dataset.filter);
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
